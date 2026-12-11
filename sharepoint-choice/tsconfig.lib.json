@@ -8,7 +8,5 @@
     "inlineSources": true,
     "types": ["office-js"]
   },
-  "exclude": [
-    "**/*.spec.ts", "**/*.test.ts", "**/*.tests.ts"
-  ]
+  "exclude": ["**/*.spec.ts", "**/*.test.ts", "**/*.tests.ts"]
 }
