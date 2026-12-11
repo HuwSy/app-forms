@@ -15,6 +15,7 @@ import { FormsModule } from "@angular/forms";
 import {
   SharepointChoiceColumn,
   SharepointChoiceTabs,
+  SharepointChoiceTabDefinition,
   SharepointChoiceRow,
   SharepointChoiceForm,
   SharepointChoiceField,
@@ -74,6 +75,7 @@ function isSharepointChoiceColumn(value: unknown): value is SharepointChoiceColu
   if (
     (value["field"] !== undefined && typeof value["field"] !== "string") ||
     (value["headerName"] !== undefined && typeof value["headerName"] !== "string") ||
+    (value["className"] !== undefined && typeof value["className"] !== "string") ||
     (value["headerTooltip"] !== undefined && typeof value["headerTooltip"] !== "string") ||
     (value["width"] !== undefined && (typeof value["width"] !== "number" || !Number.isFinite(value["width"]))) ||
     (value["nowrap"] !== undefined && typeof value["nowrap"] !== "boolean") ||
@@ -175,19 +177,42 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   private _allCols: SharepointChoiceColumn[] = [];
 
   // all tabs or derive from all data
-  @Input() set allTabs(value: string[]) {
+  @Input() set allTabs(value: SharepointChoiceTabDefinition[]) {
     const previousTab = this.selectedTab;
-    this._allTabs = this.normalizeTabs(value);
+    const normalized = this.normalizeTabs(value);
+    this._allTabs = normalized?.names;
+    this._tabClasses = normalized?.classes ?? new Map();
     if (this.selectedTab !== previousTab) {
       this.pageNumber = 1;
       this._nodeCache.clear();
     }
+    if (this._selectedTab && this.allTabs.includes(this._selectedTab) && previousTab !== this._selectedTab)
+      this.emitSelection();
     this.chRef.markForCheck();
   }
   get allTabs(): string[] {
     return this._allTabs || Object.keys(this.allData) || [];
   }
   private _allTabs?: string[];
+  private _tabClasses = new Map<string, string>();
+
+  tabClasses(tabName: string): string[] {
+    const classes: string[] = [];
+    if (tabName === this.selectedTab) classes.push("Active");
+    const className = this._tabClasses.get(tabName);
+    if (className) classes.push(className);
+    return classes;
+  }
+
+  headerClasses(column: SharepointChoiceColumn, parent?: SharepointChoiceColumn): string[] {
+    const classes = [
+      ...(column.sortable !== false ? ["pointer"] : []),
+      ...(this.isReorderable(column) ? ["reorderable"] : []),
+    ];
+    const className = column.className ?? parent?.className;
+    if (className) classes.push(className);
+    return classes;
+  }
 
   // selected tab else use stored value or first tab
   @Input() set selectedTab(value: string | undefined) {
@@ -283,18 +308,38 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     });
   }
 
-  private normalizeTabs(value: unknown): string[] | undefined {
+  private normalizeTabs(
+    value: unknown,
+  ): { names: string[]; classes: Map<string, string> } | undefined {
     if (value == null) return undefined;
     if (!Array.isArray(value)) {
-      this.reportInvalidInput("allTabs", "an array of strings or undefined", value);
+      this.reportInvalidInput("allTabs", "an array of tab names or tab definitions", value);
       return undefined;
     }
 
-    return value.filter((tab, index): tab is string => {
-      if (typeof tab === "string") return true;
-      this.reportInvalidInput(`allTabs[${index}]`, "a string", tab);
-      return false;
+    const names: string[] = [];
+    const classes = new Map<string, string>();
+    value.forEach((tab, index) => {
+      if (typeof tab === "string") {
+        names.push(tab);
+        return;
+      }
+
+      if (!isRecord(tab) || typeof tab["tabName"] !== "string" || typeof tab["className"] !== "string") {
+        this.reportInvalidInput(
+          `allTabs[${index}]`,
+          "a string or tab definition with string tabName and className",
+          tab,
+        );
+        return;
+      }
+
+      const tabName = tab["tabName"];
+      names.push(tabName);
+      classes.set(tabName, tab["className"]);
     });
+
+    return { names, classes };
   }
 
   private normalizeStringArrayMap(value: unknown, setting: string): Record<string, string[]> {
@@ -614,6 +659,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       } catch (error) {
         console.log("SharepointChoiceTable.ngOnInit storage load error: Size", error);
       }
+    if (this.selectedTab) this.emitSelection();
   }
 
   public ngOnDestroy(): void {
@@ -639,11 +685,11 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
       const rowValue = row[key];
       if (searchValue === "(blanks)") {
-        if (rowValue !== null && rowValue !== undefined && rowValue !== "") return false;
+        if (!this.isBlank(rowValue)) return false;
         continue;
       }
 
-      if (rowValue === null || rowValue === undefined || rowValue === "") return false;
+      if (this.isBlank(rowValue)) return false;
       if (!rowValue.toString().toLowerCase().includes(searchValue.toString().toLowerCase())) return false;
     }
 
@@ -1351,10 +1397,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return value;
   }
 
-  private compareFilterValues(
-    fieldValue: SharepointChoiceRowValue,
-    filterValue: number | Date,
-  ): number | undefined {
+  private compareFilterValues(fieldValue: SharepointChoiceRowValue, filterValue: number | Date): number | undefined {
     const fieldNumber = fieldValue instanceof Date ? fieldValue.getTime() : Number(fieldValue);
     const filterNumber = filterValue instanceof Date ? filterValue.getTime() : Number(filterValue);
     if (Number.isNaN(fieldNumber) || Number.isNaN(filterNumber)) return undefined;
@@ -1530,6 +1573,10 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return true;
   }
 
+  private isBlank(value: unknown): value is null | undefined | string {
+    return value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+  }
+
   private filterDistinct(field?: string, split: boolean = false): SharepointChoiceDistinctValue[] {
     if (!field || !this.allData || !this.selectedTab) return [];
 
@@ -1543,7 +1590,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     const values: SharepointChoiceDistinctValue[] = [];
     tabData.forEach((row) => {
       const cellValue = this.fieldValue(row, field);
-      if ((cellValue === null || cellValue === undefined || cellValue === "") && !values.includes("(blanks)")) {
+      if (this.isBlank(cellValue) && !values.includes("(blanks)")) {
         values.push("(blanks)");
       } else if (cellValue === 0 || cellValue === false || cellValue) {
         // if filter is split then split the value by comma or semicolon and trim to get distinct values for multi choice fields
@@ -1656,27 +1703,29 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
             const cellValue = this.fieldValue(row, fieldName);
             // apply the operation, all inverted as its easier to think about what is required
             if (operation == "contains") {
-              if (!cellValue?.toString()?.toLowerCase()?.includes(filterValue.toString().toLowerCase())) return false;
+              if (filterValue === "(blanks)") {
+                if (!this.isBlank(cellValue)) return false;
+              } else if (!cellValue?.toString()?.toLowerCase()?.includes(filterValue.toString().toLowerCase()))
+                return false;
             } else if (operation == "equals") {
               if (Array.isArray(filterValue)) {
                 if (
                   !filterValue.some(
                     (selectedValue: string) =>
                       cellValue?.toString() === selectedValue.toString() ||
-                      (selectedValue == "(blanks)" &&
-                        (cellValue === null || cellValue === undefined || cellValue === "")),
+                      (selectedValue === "(blanks)" && this.isBlank(cellValue)),
                   )
                 )
                   return false;
               } else if (
                 !(
                   cellValue?.toString() === filterValue.toString() ||
-                  (filterValue == "(blanks)" && (cellValue === null || cellValue === undefined || cellValue === ""))
+                  (filterValue === "(blanks)" && this.isBlank(cellValue))
                 )
               )
                 return false;
             } else if (operation == "greater" || operation == "less") {
-              if (cellValue === null || cellValue === undefined || cellValue === "") return false;
+              if (this.isBlank(cellValue)) return false;
               const comparisonValue = operation === "greater" ? operations.greater : operations.less;
               if (comparisonValue === null || comparisonValue === undefined) continue;
               const comparison = this.compareFilterValues(cellValue, comparisonValue);

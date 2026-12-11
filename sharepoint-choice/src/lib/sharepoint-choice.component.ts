@@ -1766,8 +1766,7 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
     try {
       let targetMailbox: string | null = null;
       const mailbox = office.context.mailbox;
-      const initialData =
-        isRecord(mailbox) && isRecord(mailbox["initialData"]) ? mailbox["initialData"] : undefined;
+      const initialData = isRecord(mailbox) && isRecord(mailbox["initialData"]) ? mailbox["initialData"] : undefined;
       if (initialData?.["isFromSharedFolder"]) {
         targetMailbox = await new Promise<string>((resolve, reject) => {
           const item = office.context.mailbox.item;

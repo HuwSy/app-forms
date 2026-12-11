@@ -1,3 +1,111 @@
+@use "sass:map";
+
+$accent-palette: (
+  Accent1: (
+    background: #ed8727,
+    color: black,
+  ),
+  Accent2: (
+    background: #20476b,
+    color: white,
+  ),
+  Accent3: (
+    background: #089cb0,
+    color: white,
+  ),
+  Accent4: (
+    background: #676769,
+    color: white,
+  ),
+  Accent5: (
+    background: #fdb914,
+    color: black,
+  ),
+  Accent6: (
+    background: #9cc1e6,
+    color: black,
+  ),
+  Accent7: (
+    background: #20476b,
+    color: white,
+  ),
+  Accent8: (
+    background: #4795cb,
+    color: white,
+  ),
+  Accent9: (
+    background: #e99923,
+    color: black,
+  ),
+  Accent0: (
+    background: #556b82,
+    color: white,
+  ),
+);
+
+$tab-accent-palette: (
+  TabAccent1: (
+    accent: Accent1,
+    background: #fdf0e4,
+    border: #ed8727,
+    color: #70400f,
+  ),
+  TabAccent2: (
+    accent: Accent2,
+    background: #eaf0f5,
+    border: #9cc1e6,
+    color: #20476b,
+  ),
+  TabAccent3: (
+    accent: Accent3,
+    background: #e5f4f5,
+    border: #089cb0,
+    color: #075967,
+  ),
+  TabAccent4: (
+    accent: Accent4,
+    background: #f0f0f0,
+    border: #a5a5a6,
+    color: #414142,
+  ),
+  TabAccent5: (
+    accent: Accent5,
+    background: #fff8e5,
+    border: #fdb914,
+    color: #765400,
+  ),
+  TabAccent6: (
+    accent: Accent6,
+    background: #f3f7fb,
+    border: #9cc1e6,
+    color: #385b7e,
+  ),
+  TabAccent7: (
+    accent: Accent7,
+    background: #eaf0f5,
+    border: #9cc1e6,
+    color: #20476b,
+  ),
+  TabAccent8: (
+    accent: Accent8,
+    background: #eaf3f9,
+    border: #4795cb,
+    color: #235a7f,
+  ),
+  TabAccent9: (
+    accent: Accent9,
+    background: #fdf3e3,
+    border: #e99923,
+    color: #70450f,
+  ),
+  TabAccent0: (
+    accent: Accent0,
+    background: #edf0f3,
+    border: #aab4bf,
+    color: #33404e,
+  ),
+);
+
 /* Start SharePoint overrides */
 div[data-automation-id="pageHeader"],
 div#spCommandBar,
@@ -520,6 +628,20 @@ a.fc-event {
         cursor: grab;
       }
 
+      @each $accent, $definition in $accent-palette {
+        th.#{$accent} {
+          background-color: map.get($definition, background);
+          color: map.get($definition, color);
+        }
+      }
+
+      @each $tab-accent, $definition in $tab-accent-palette {
+        th.#{$tab-accent} {
+          background-color: map.get($definition, background);
+          color: map.get($definition, color);
+        }
+      }
+
       tr:first-child th[rowSpan="2"] {
         border-bottom: 1px dotted #bbb;
       }
@@ -695,6 +817,40 @@ a.fc-event {
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
       color: white;
       border-bottom: 1px solid white;
+    }
+
+    @each $tab-accent, $definition in $tab-accent-palette {
+      $accent-colors: map.get($accent-palette, map.get($definition, accent));
+
+      li.#{$tab-accent} {
+        background-color: map.get($definition, background);
+        border-color: map.get($definition, border);
+        color: map.get($definition, color);
+      }
+
+      li.Active.#{$tab-accent},
+      li.#{$tab-accent}:hover {
+        background-color: map.get($accent-colors, background);
+        border-color: map.get($accent-colors, background);
+        color: map.get($accent-colors, color);
+      }
+    }
+
+    @each $accent, $accent-definition in $accent-palette {
+      $tab-accent-definition: map.get($tab-accent-palette, "Tab#{$accent}");
+
+      li.#{$accent} {
+        background-color: map.get($accent-definition, background);
+        border-color: map.get($accent-definition, background);
+        color: map.get($accent-definition, color);
+      }
+
+      li.Active.#{$accent},
+      li.#{$accent}:hover {
+        background-color: map.get($tab-accent-definition, background);
+        border-color: map.get($tab-accent-definition, border);
+        color: map.get($tab-accent-definition, color);
+      }
     }
 
     .Edit {
@@ -1057,54 +1213,11 @@ a.fc-event {
     }
   }
 
-  .Accent1 {
-    background-color: #ed8727;
-    color: black;
-  }
-
-  .Accent2 {
-    background-color: #20476b;
-    color: white;
-  }
-
-  .Accent3 {
-    background-color: #089cb0;
-    color: white;
-  }
-
-  .Accent4 {
-    background-color: #676769;
-    color: white;
-  }
-
-  .Accent5 {
-    background-color: #fdb914;
-    color: black;
-  }
-
-  .Accent6 {
-    background-color: #9cc1e6;
-    color: black;
-  }
-
-  .Accent7 {
-    background-color: #20476b;
-    color: white;
-  }
-
-  .Accent8 {
-    background-color: #4795cb;
-    color: white;
-  }
-
-  .Accent9 {
-    background-color: #e99923;
-    color: black;
-  }
-
-  .Accent0 {
-    background-color: #556b82;
-    color: white;
+  @each $accent, $colors in $accent-palette {
+    .#{$accent} {
+      background-color: map.get($colors, background);
+      color: map.get($colors, color);
+    }
   }
 }
 

@@ -8,8 +8,7 @@
   class="choice"
   [ngClass]="{ noTitle: !title }"
   title="{{ !desc ? (title ?? '') : '' }}"
-  [hidden]="spec && !spec[field] && !override"
->
+  [hidden]="spec && !spec[field] && !override">
   @if (title) {
     <span title="{{ !desc ? '' : title }}">{{ title }}</span>
   }
@@ -22,8 +21,7 @@
     >
     <div
       class="ToolTip"
-      [hidden]="!tooltip"
-    >
+      [hidden]="!tooltip">
       {{ desc }}
     </div>
   }
@@ -43,8 +41,7 @@
             [(ngModel)]="form[field]"
             [required]="req"
             name="SharepointChoice{{ prefix }}{{ field }}"
-            (change)="changed()"
-          />
+            (change)="changed()" />
         </label>
       }
       @case ("MultiChoice") {
@@ -54,8 +51,7 @@
             placeholder="Filter or search {{ title || internal }} below"
             name="SharepointChoice{{ prefix }}{{ field }}_Search"
             [(ngModel)]="otherText"
-            [ngModelOptions]="{ standalone: true }"
-          /><br />
+            [ngModelOptions]="{ standalone: true }" /><br />
         }
         <select
           (mousedown)="(false)"
@@ -65,8 +61,7 @@
           [disabled]="disabled"
           [ngModel]="templateResults(field)"
           [required]="req"
-          name="SharepointChoice{{ prefix }}{{ field }}"
-        >
+          name="SharepointChoice{{ prefix }}{{ field }}">
           @for (i of c; track $index) {
             <option [value]="i">{{ i }}</option>
           }
@@ -82,13 +77,11 @@
             [required]="req"
             name="SharepointChoice{{ prefix }}{{ field }}"
             [style.width.%]="!inChoices(c) ? 50 : 100"
-            [hidden]="disabled && !inChoices(c)"
-          >
+            [hidden]="disabled && !inChoices(c)">
             <option
               disabled
               selected
-              hidden
-            >
+              hidden>
               Please select {{ title || internal }}
             </option>
             @if (select.none) {
@@ -113,8 +106,7 @@
             maxlength="250"
             (click)="$event.target.select()"
             (change)="changed()"
-            [hidden]="inChoices(c)"
-          />
+            [hidden]="inChoices(c)" />
         } @else {
           @if (select.none) {
             <label class="radio">
@@ -125,8 +117,7 @@
                 [(ngModel)]="form[field]"
                 [required]="req"
                 name="SharepointChoice{{ prefix }}{{ field }}"
-                (change)="changed()"
-              />
+                (change)="changed()" />
               {{ select.none }}
             </label>
           }
@@ -139,8 +130,7 @@
                 [(ngModel)]="form[field]"
                 [required]="req"
                 name="SharepointChoice{{ prefix }}{{ field }}"
-                (change)="changed()"
-              />
+                (change)="changed()" />
               {{ i }}
             </label>
           }
@@ -149,8 +139,7 @@
             type="text"
             [required]="req"
             [value]="validator()"
-            name="SharepointChoice{{ prefix }}{{ field }}_Validator"
-          />
+            name="SharepointChoice{{ prefix }}{{ field }}_Validator" />
         }
       }
       @case ("Integer") {
@@ -163,8 +152,7 @@
           [min]="get('Min') ?? null"
           [max]="get('Max') ?? null"
           (change)="changed()"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
       }
       @case ("Number") {
         <input
@@ -177,8 +165,7 @@
           name="SharepointChoice{{ prefix }}{{ field }}"
           [min]="get('Min') ?? null"
           [max]="get('Max') ?? null"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
       }
       @case ("Currency") {
         @let bcp47 = lcidToBcp47(get("LCID") ?? 1033);
@@ -193,8 +180,7 @@
           name="SharepointChoice{{ prefix }}{{ field }}"
           [min]="get('Min') ?? null"
           [max]="get('Max') ?? null"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
       }
       @case ("DateTime") {
         @if (get("DisplayFormat") != 1) {
@@ -207,8 +193,7 @@
             name="SharepointChoice{{ prefix }}{{ field }}"
             [min]="get('Min') ?? null"
             [max]="get('Max') ?? null"
-            placeholder="{{ title || internal }}..."
-          />
+            placeholder="{{ title || internal }}..." />
         } @else {
           <input
             [disabled]="disabled"
@@ -219,8 +204,7 @@
             name="SharepointChoice{{ prefix }}{{ field }}"
             [min]="get('Min') ?? null"
             [max]="get('Max') ?? null"
-            placeholder="{{ title || internal }}..."
-          />
+            placeholder="{{ title || internal }}..." />
         }
       }
       @case ("Text") {
@@ -235,12 +219,10 @@
           (change)="changed()"
           (keyup)="onUpText($event.key)"
           (click)="onUpText(undefined)"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
         <div
           class="MaxLength"
-          [hidden]="remaining(255) >= 5"
-        >
+          [hidden]="remaining(255) >= 5">
           Maximum {{ remaining(255) }} characters remaining
         </div>
 
@@ -252,15 +234,13 @@
                   <li
                     (click)="selectedText(result)"
                     [hidden]="result['hide']"
-                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''"
-                  >
+                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ result[field] }}
                   </li>
                 }
                 <li
                   style="text-align: right"
-                  (click)="selectedText(null)"
-                >
+                  (click)="selectedText(null)">
                   Cancel
                 </li>
               </ul>
@@ -281,8 +261,7 @@
           (change)="changed()"
           (keyup)="onUpText($event.key)"
           (click)="onUpText(undefined)"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
 
         @if (!disabled && results.length > 0) {
           <div style="position: relative; padding: 0">
@@ -292,15 +271,13 @@
                   <li
                     (click)="selectedText(result)"
                     [hidden]="result['hide']"
-                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''"
-                  >
+                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ result[lookup] }}
                   </li>
                 }
                 <li
                   style="text-align: right"
-                  (click)="selectedText(null)"
-                >
+                  (click)="selectedText(null)">
                   Cancel
                 </li>
               </ul>
@@ -318,8 +295,7 @@
                 type="button"
                 (click)="removeLookup(item.id)"
                 [disabled]="disabled"
-                aria-label="Remove {{ item.label }}"
-              >
+                aria-label="Remove {{ item.label }}">
                 X
               </button></span
             >
@@ -335,15 +311,13 @@
           name="SharepointChoice{{ prefix }}{{ field }}_Search"
           (keyup)="onUpText($event.key)"
           (click)="onUpText(undefined)"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
         <input
           style="display: none !important"
           type="text"
           [required]="req"
           [value]="validator('LookupMulti')"
-          name="SharepointChoice{{ prefix }}{{ field }}_Validator"
-        />
+          name="SharepointChoice{{ prefix }}{{ field }}_Validator" />
 
         @if (!disabled && results.length > 0) {
           <div style="position: relative; padding: 0">
@@ -353,15 +327,13 @@
                   <li
                     (click)="selectedText(result)"
                     [hidden]="result['hide']"
-                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''"
-                  >
+                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ result[lookup] }}
                   </li>
                 }
                 <li
                   style="text-align: right"
-                  (click)="selectedText(null)"
-                >
+                  (click)="selectedText(null)">
                   Cancel
                 </li>
               </ul>
@@ -384,8 +356,7 @@
                   (text.height ? 'height: ' + text.height + 'px;' : '') +
                   (text.width ? 'min-width: ' + text.width + 'px;' : '')
                 "
-                placeholder="{{ title || internal }}..."
-              ></textarea>
+                placeholder="{{ title || internal }}..."></textarea>
             } @else {
               <textarea
                 [required]="req"
@@ -395,15 +366,13 @@
                   (text.height ? 'height: ' + text.height + 'px;' : '') +
                   (text.width ? 'min-width: ' + text.width + 'px;' : '')
                 "
-                placeholder="{{ title || internal }}..."
-              ></textarea>
+                placeholder="{{ title || internal }}..."></textarea>
             }
           } @else if (editor) {
             <div class="NgxEditor__Wrapper">
               <ngx-editor-menu
                 [editor]="editor"
-                [toolbar]="toolbar"
-              ></ngx-editor-menu>
+                [toolbar]="toolbar"></ngx-editor-menu>
               @if (!append) {
                 <ngx-editor
                   [editor]="editor"
@@ -412,8 +381,7 @@
                   (ngModelChange)="changed()"
                   name="SharepointChoice{{ prefix }}{{ field }}"
                   [required]="req"
-                  [outputFormat]="'html'"
-                >
+                  [outputFormat]="'html'">
                 </ngx-editor>
               } @else {
                 <ngx-editor
@@ -423,16 +391,14 @@
                   (ngModelChange)="changedA($event)"
                   name="SharepointChoice{{ prefix }}{{ field }}"
                   [required]="req"
-                  [outputFormat]="'html'"
-                >
+                  [outputFormat]="'html'">
                 </ngx-editor>
               }
             </div>
           }
           <div
             class="MaxLength"
-            [hidden]="remaining() >= 15"
-          >
+            [hidden]="remaining() >= 15">
             Maximum {{ remaining() }} characters remaining
           </div>
         } @else {
@@ -443,8 +409,7 @@
           } @else {
             <div
               class="Preview"
-              [innerHTML]="form[field]"
-            ></div>
+              [innerHTML]="form[field]"></div>
           }
         }
 
@@ -458,8 +423,7 @@
                 </div>
                 <div
                   class="Preview"
-                  [innerHTML]="v[field]"
-                ></div>
+                  [innerHTML]="v[field]"></div>
                 <hr />
               </div>
             }
@@ -476,8 +440,7 @@
           placeholder="Latitude"
           pattern="^-?\d+(\.\d+)?$"
           (change)="changed()"
-          style="width: 50%"
-        />
+          style="width: 50%" />
         <input
           [disabled]="disabled"
           [ngModel]="templateObjectString(field, 'Longitude')"
@@ -486,8 +449,7 @@
           placeholder="Longitude"
           pattern="^-?\d+(\.\d+)?$"
           (change)="changed()"
-          style="width: 50%"
-        />
+          style="width: 50%" />
         @if (hasGeolocationValue()) {
           <a
             [href]="geolocationHref()"
@@ -514,8 +476,7 @@
           placeholder="https://"
           pattern="^.+\:\/\/.+$|^mailto\:.+$"
           (change)="changed()"
-          style="width: 50%"
-        />
+          style="width: 50%" />
         <input
           [disabled]="disabled"
           [ngModel]="templateObjectString(field, 'Description')"
@@ -523,8 +484,7 @@
           name="SharepointChoice{{ prefix }}{{ field }}_Desc"
           maxlength="250"
           (change)="changed()"
-          style="width: 50%"
-        />
+          style="width: 50%" />
       }
       @case ("Attachments") {
         @let files = attachments();
@@ -535,13 +495,11 @@
               Update selected:
               <select
                 (change)="setClasses($event)"
-                name="SharepointChoice{{ prefix }}{{ field }}_Cat"
-              >
+                name="SharepointChoice{{ prefix }}{{ field }}_Cat">
                 <option
                   disabled
                   selected
-                  hidden
-                >
+                  hidden>
                   {{ file.doctype }}
                 </option>
                 @for (v of file.doctypes; track $index) {
@@ -555,24 +513,21 @@
               (dragover)="over($event)"
               (dragleave)="leave($event)"
               (drop)="drop($event)"
-              [ngClass]="{ FilesOver: filesOver }"
-            >
+              [ngClass]="{ FilesOver: filesOver }">
               <tr>
                 <th [hidden]="!file.check"></th>
                 @if (field != "Attachments" && file.doctype) {
                   <th style="width: 0; white-space: nowrap">
                     <span
                       style="cursor: pointer"
-                      (click)="changeSort(file.doctype)"
-                    >
+                      (click)="changeSort(file.doctype)">
                       File Type
                     </span>
                     <select
                       style="width: 30px; border: none; margin-left: 8px"
                       [(ngModel)]="otherText"
                       [ngModelOptions]="{ standalone: true }"
-                      name="SharepointChoice{{ prefix }}{{ field }}_Filter"
-                    >
+                      name="SharepointChoice{{ prefix }}{{ field }}_Filter">
                       <option value>All</option>
 
                       @for (v of usedTypes(); track $index) {
@@ -586,8 +541,7 @@
                 <th>
                   <span
                     style="cursor: pointer; min-width: 40%"
-                    (click)="changeSort('Title')"
-                  >
+                    (click)="changeSort('Title')">
                     File Name
                   </span>
                   <span [hidden]="sort != '+Title'">&#9660;</span>
@@ -612,8 +566,7 @@
                   <th style="width: 0; white-space: nowrap">
                     <span
                       style="cursor: pointer"
-                      (click)="changeSort('Created')"
-                    >
+                      (click)="changeSort('Created')">
                       Date Uploaded
                     </span>
                     <span [hidden]="sort != '+Created'">&#9660;</span>
@@ -640,14 +593,12 @@
                       "
                       [(ngModel)]="f.Checked"
                       [ngModelOptions]="{ standalone: true }"
-                      name="SharepointChoice{{ prefix }}{{ field }}_Checked_{{ i }}"
-                    />
+                      name="SharepointChoice{{ prefix }}{{ field }}_Checked_{{ i }}" />
                   </td>
                   @if (field != "Attachments" && file.doctype) {
                     <td
                       style="white-space: nowrap"
-                      [style]="width()"
-                    >
+                      [style]="width()">
                       <app-choice
                         [form]="listItem"
                         [spec]="loadOrGenerateSpec(file.doctype, 'Choice')"
@@ -659,8 +610,7 @@
                           f.Deleted ||
                           (file.archive && templateHasValue(listItem, file.archive || 'Archive')) ||
                           fileSizeOver
-                        "
-                      >
+                        ">
                       </app-choice>
                     </td>
                   }
@@ -724,8 +674,7 @@
                           (change)="changed()"
                           style="width: calc(100% - 38px)"
                           name="SharepointChoice{{ prefix }}{{ field }}_Name_{{ i }}"
-                          [title]="f.FileName + ' - ' + fileSize(f.Length)"
-                        />
+                          [title]="f.FileName + ' - ' + fileSize(f.Length)" />
                         {{ f.FileName.substring(f.FileName.lastIndexOf(".") + 1).toLowerCase() }}
                       }
 
@@ -751,8 +700,7 @@
                           f.Deleted ||
                           (file.archive && templateHasValue(listItem, file.archive || 'Archive')) ||
                           fileSizeOver
-                        "
-                      >
+                        ">
                       </app-choice>
                     </td>
                   }
@@ -776,8 +724,7 @@
                             width: 200,
                           }"
                           (change)="changed()"
-                          [override]="{ Title: '' }"
-                        >
+                          [override]="{ Title: '' }">
                         </app-choice>
                       }
                     </td>
@@ -803,8 +750,7 @@
               (dragover)="over($event)"
               (dragleave)="leave($event)"
               (drop)="drop($event)"
-              [ngClass]="{ FilesOver: filesOver }"
-            >
+              [ngClass]="{ FilesOver: filesOver }">
               @for (f of files; track $index; let i = $index) {
                 @let fileSizeOver = !f || !f.ServerRelativeUrl ? false : f.ServerRelativeUrl.length > 402;
                 @let listItem = f.ListItemAllFields || {};
@@ -860,8 +806,7 @@
                         [(ngModel)]="f.Checked"
                         [ngModelOptions]="{ standalone: true }"
                         (change)="changed()"
-                        name="SharepointChoice{{ prefix }}{{ field }}_Check_{{ i }}"
-                      />
+                        name="SharepointChoice{{ prefix }}{{ field }}_Check_{{ i }}" />
 
                       <a
                         [hidden]="!f.ServerRelativeUrl || !file.download"
@@ -887,8 +832,7 @@
                           name="SharepointChoice{{ prefix }}{{ field }}_Name_{{ i }}"
                           (keydown.enter)="enterKey($event)"
                           (change)="changed()"
-                          [title]="f.FileName + ' - ' + fileSize(f.Length)"
-                        >
+                          [title]="f.FileName + ' - ' + fileSize(f.Length)">
                         </textarea>
                       }
 
@@ -916,8 +860,7 @@
                             f.Deleted ||
                             (file.archive && templateHasValue(listItem, file.archive || 'Archive')) ||
                             fileSizeOver
-                          "
-                        >
+                          ">
                         </app-choice>
                       </div>
                     }
@@ -936,8 +879,7 @@
                             f.Deleted ||
                             (file.archive && templateHasValue(listItem, file.archive || 'Archive')) ||
                             fileSizeOver
-                          "
-                        >
+                          ">
                         </app-choice>
                       </div>
                     }
@@ -959,8 +901,7 @@
                             "
                             [text]="{
                               height: 75,
-                            }"
-                          >
+                            }">
                           </app-choice>
                         }
                       </div>
@@ -984,8 +925,7 @@
               (dragover)="over($event)"
               (dragleave)="leave($event)"
               (drop)="drop($event)"
-              [ngClass]="{ FilesOver: filesOver }"
-            >
+              [ngClass]="{ FilesOver: filesOver }">
               No attachments yet.
             </div>
           }
@@ -996,8 +936,7 @@
             (dragover)="over($event)"
             (dragleave)="leave($event)"
             (drop)="drop($event)"
-            [ngClass]="{ FilesOver: filesOver }"
-          >
+            [ngClass]="{ FilesOver: filesOver }">
             <b style="font-size: 48px">&#8613;</b><br />
             Drag and drop files here<br />
             or<br />
@@ -1006,15 +945,13 @@
               <button
                 (click)="importOutlook()"
                 [disabled]="office.loading"
-                [hidden]="office.type != 'Outlook'"
-              >
+                [hidden]="office.type != 'Outlook'">
                 Import selected email(s)
               </button>
               <button
                 (click)="importOffice()"
                 [disabled]="office.loading"
-                [hidden]="office.type == 'Outlook'"
-              >
+                [hidden]="office.type == 'Outlook'">
                 Import open file
               </button>
               <div style="color: red">{{ office.alert ?? "" }}</div>
@@ -1027,8 +964,7 @@
               style="display: none !important"
               multiple
               (change)="add($event.target)"
-              name="SharepointChoice{{ prefix }}{{ field }}"
-            />
+              name="SharepointChoice{{ prefix }}{{ field }}" />
             <button (click)="fileInput.click()">Browse file</button>
 
             <input
@@ -1036,8 +972,7 @@
               type="text"
               [required]="req"
               [value]="validator('Attachments')"
-              name="SharepointChoice{{ prefix }}{{ field }}_Validator"
-            />
+              name="SharepointChoice{{ prefix }}{{ field }}_Validator" />
           </div>
         }
       }
@@ -1063,15 +998,13 @@
           (keyup)="onUpUser($event.key)"
           (click)="onUpUser(undefined)"
           [hidden]="disabled"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
         <input
           style="display: none !important"
           type="text"
           [required]="req"
           [value]="validator('UserMulti')"
-          name="SharepointChoice{{ prefix }}{{ field }}_Validator"
-        />
+          name="SharepointChoice{{ prefix }}{{ field }}_Validator" />
 
         @if (!disabled && users.length > 0) {
           <div style="position: relative; padding: 0">
@@ -1080,8 +1013,7 @@
                 @for (user of users; track $index; let i = $index) {
                   <li
                     (click)="selectedUser(user)"
-                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''"
-                  >
+                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ user.Title }}
                   </li>
                 }
@@ -1089,8 +1021,7 @@
               <ul>
                 <li
                   style="text-align: right"
-                  (click)="selectedUser(null)"
-                >
+                  (click)="selectedUser(null)">
                   Cancel
                 </li>
               </ul>
@@ -1120,15 +1051,13 @@
           (keyup)="onUpUser($event.key)"
           (click)="onUpUser(undefined)"
           [hidden]="disabled || form[field + 'Id']"
-          placeholder="{{ title || internal }}..."
-        />
+          placeholder="{{ title || internal }}..." />
         <input
           style="display: none !important"
           type="text"
           [required]="req"
           [value]="validator('User')"
-          name="SharepointChoice{{ prefix }}{{ field }}_Validator"
-        />
+          name="SharepointChoice{{ prefix }}{{ field }}_Validator" />
 
         @if (!disabled && users.length > 0) {
           <div style="position: relative; padding: 0">
@@ -1137,8 +1066,7 @@
                 @for (user of users; track $index; let i = $index) {
                   <li
                     (click)="selectedUser(user)"
-                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''"
-                  >
+                    [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ user.Title }}
                   </li>
                 }
@@ -1146,8 +1074,7 @@
               <ul>
                 <li
                   style="text-align: right"
-                  (click)="selectedUser(null)"
-                >
+                  (click)="selectedUser(null)">
                   Cancel
                 </li>
               </ul>
@@ -1171,8 +1098,7 @@
   @if (type != "Note" && versions && versions.length > 1) {
     <ul
       class="versions"
-      [hidden]="!versionsDisplayed"
-    >
+      [hidden]="!versionsDisplayed">
       <li><b>Field version history:</b></li>
       @for (v of versions; track $index; let i = $index) {
         @if (i == 0) {
