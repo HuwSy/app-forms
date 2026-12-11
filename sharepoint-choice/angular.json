@@ -10,16 +10,18 @@
       "prefix": "lib",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
           "options": {
-            "project": "ng-package.json"
+            "tsConfig": "tsconfig.lib.json",
+            "outputPath": "dist/sharepoint-choice",
+            "assets": ["src/lib/styles.scss"]
           },
           "configurations": {
             "production": {
               "tsConfig": "tsconfig.lib.prod.json"
             },
             "development": {
-              "tsConfig": "tsconfig.lib.json"
+              "compilationMode": "full"
             }
           },
           "defaultConfiguration": "production"
