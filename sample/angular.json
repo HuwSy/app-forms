@@ -30,7 +30,7 @@
             ],
             "styles": [
               "src/styles.scss",
-              "node_modules/sharepoint-choice/src/lib/styles.scss"
+              "node_modules/sharepoint-choice/lib/styles.scss"
             ],
             "scripts": []
           },
