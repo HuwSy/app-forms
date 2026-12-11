@@ -74,7 +74,7 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
   fields(tab: string): SharepointChoiceColumn[];
   rows(tab: string): SharepointChoiceRow[];
   currentPageRows(rows: SharepointChoiceRow[]): SharepointChoiceRow[];
-  filterChange(column: SharepointChoiceColumn, operation: string, value: string): void;
+  filterChange(column: SharepointChoiceColumn, operation: string, value: Array<string> | Date | string | number | null): void;
   headerClick(column: SharepointChoiceColumn): void;
   columnToggle(column: SharepointChoiceColumn, tab: string): void;
   clearTable(event?: Event): void;
@@ -524,6 +524,86 @@ describe("SharepointChoiceLogging", () => {
 });
 
 describe("SharepointChoiceTable", () => {
+  it("emits the initial selection after restoring the saved tab", () => {
+    const table = createTable();
+    table.prefix = "initial-selection";
+    table.allTabs = ["Records"];
+    table.allData = { Records: [{ Id: 1, Name: "Record", _selected: true }] };
+    storage.set("SharepointTable-initial-selection", JSON.stringify({ Tab: "Records" }));
+    const selected = vi.fn();
+    table.selected.subscribe(selected);
+
+    table.ngOnInit();
+
+    expect(selected).toHaveBeenCalledWith({ data: table.allData["Records"], tab: "Records" });
+  });
+
+  it("emits again when updated tabs make the saved tab valid", () => {
+    const table = createTable();
+    table.prefix = "delayed-tab-selection";
+    table.allTabs = ["Records"];
+    table.allData = {
+      Records: [{ Id: 1, Name: "Record", _selected: true }],
+      Tasks: [{ Id: 2, Name: "Task", _selected: true }],
+    };
+    storage.set("SharepointTable-delayed-tab-selection", JSON.stringify({ Tab: "Tasks" }));
+    const selected = vi.fn();
+    table.selected.subscribe(selected);
+
+    table.ngOnInit();
+    selected.mockClear();
+    table.allTabs = ["Records", "Tasks"];
+
+    expect(selected).toHaveBeenCalledWith({ data: table.allData["Tasks"], tab: "Tasks" });
+  });
+
+  it("supports string and styled tab definitions with accent class names", () => {
+    const table = new SharepointChoiceTableCtor(new TestChangeDetectorRef(), new ErrorHandler());
+    tables.push(table);
+    table.allTabs = [
+      "Records",
+      { tabName: "Tasks", className: "TabAccent1" },
+      { tabName: "Dark", className: "Accent1" },
+    ];
+
+    expect(table.allTabs).toEqual(["Records", "Tasks", "Dark"]);
+    expect(table.tabClasses("Tasks")).toEqual(["TabAccent1"]);
+    expect(table.tabClasses("Dark")).toEqual(["Accent1"]);
+
+    table.selectedTab = "Tasks";
+    expect(table.tabClasses("Tasks")).toEqual(["Active", "TabAccent1"]);
+    expect(table.tabClasses("Records")).toEqual([]);
+    table.selectedTab = "Dark";
+    expect(table.tabClasses("Dark")).toEqual(["Active", "Accent1"]);
+  });
+
+  it("applies column header accent classes and inherits parent accents unless overridden", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = { Records: [{ Id: 1, Inherited: "A", Override: "B", Dark: "C" }] };
+    table.allCols = [
+      {
+        headerName: "Group",
+        className: "TabAccent1",
+        children: [
+          { field: "Inherited", headerName: "Inherited" },
+          { field: "Override", headerName: "Override", className: "TabAccent3" },
+          { field: "Dark", headerName: "Dark", className: "Accent3" },
+        ],
+      },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+
+    const headers = fixture.nativeElement.querySelectorAll("thead th") as NodeListOf<HTMLTableCellElement>;
+    expect(headers[0]?.classList.contains("TabAccent1")).toBe(true);
+    expect(headers[1]?.classList.contains("TabAccent1")).toBe(true);
+    expect(headers[2]?.classList.contains("TabAccent3")).toBe(true);
+    expect(headers[2]?.classList.contains("TabAccent1")).toBe(false);
+    expect(headers[3]?.classList.contains("Accent3")).toBe(true);
+    expect(headers[3]?.classList.contains("TabAccent1")).toBe(false);
+  });
+
   it("provides columns and current-page rows for the grid to display", () => {
     const table = createTable();
     table.allData = {
@@ -561,6 +641,31 @@ describe("SharepointChoiceTable", () => {
     table.filterChange({ field: "Score", filter: "number" }, "less", "3");
 
     expect(table.currentPageRows(table.rows("Records")).map((row) => row["Name"])).toEqual(["Beta"]);
+  });
+
+  it("filters blank values in select and split columns without treating false or zero as blank", () => {
+    const table = createTable();
+    table.allData = {
+      Records: [
+        { Id: 1, SelectValue: null, SplitValue: null, WhitespaceOnly: " \t\n" },
+        { Id: 2, SelectValue: undefined, SplitValue: undefined },
+        { Id: 3, SelectValue: "", SplitValue: "" },
+        { Id: 4, SelectValue: "   ", SplitValue: "   " },
+        { Id: 5, SelectValue: "\t", SplitValue: "\t" },
+        { Id: 6, SelectValue: false, SplitValue: false },
+        { Id: 7, SelectValue: 0, SplitValue: 0 },
+      ],
+    };
+    table.selectedTab = "Records";
+
+    expect(table.filterDistinct("WhitespaceOnly")).toEqual(["(blanks)"]);
+
+    table.filterChange({ field: "SelectValue", filter: "select" }, "equals", ["(blanks)"]);
+    expect(table.rows("Records").map((row) => row["Id"])).toEqual([1, 2, 3, 4, 5]);
+
+    table.filterChange({ field: "SelectValue", filter: "select" }, "equals", null);
+    table.filterChange({ field: "SplitValue", filter: "split" }, "contains", "(blanks)");
+    expect(table.rows("Records").map((row) => row["Id"])).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("sorts displayed rows in both directions from header clicks without mutating source data", () => {

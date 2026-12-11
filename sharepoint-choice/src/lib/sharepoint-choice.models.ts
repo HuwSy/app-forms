@@ -243,6 +243,13 @@ export interface SharepointChoiceTabs {
   [tabName: string]: SharepointChoiceRow[];
 }
 
+export interface SharepointChoiceTab {
+  tabName: string;
+  className: string;
+}
+
+export type SharepointChoiceTabDefinition = string | SharepointChoiceTab;
+
 export interface SharepointChoiceRow {
   _tracking?: string; // unique key for tracking row changes
   _selected?: boolean; // row is selected
@@ -304,6 +311,7 @@ export type SharepointChoiceHyperlinkRowHandler = (row: SharepointChoiceRow) => 
 export interface SharepointChoiceColumn {
   headerName?: string; // display name of the column
   field?: string; // datafield name in the data, supports dot notation for nested fields
+  className?: string; // header style class (e.g. Accent1 or TabAccent1); children inherit from their parent unless overridden
   headerTooltip?: string; // tooltip for the header
   nowrap?: boolean; // enforce nowrap in cell content
   cellClicked?: (row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined) => boolean | Promise<boolean>; // on click of the cell, will override row click

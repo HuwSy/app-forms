@@ -5,11 +5,10 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
   @for (s of allTabs; track s) { @let count = (allData[s]?.length || 0);
   <li
     (click)="tabChange(s)"
-    [ngClass]="{Active: s == selectedTab}"
+    [ngClass]="tabClasses(s)"
     [style.maxWidth]="'calc(100% / '+(allTabs.length + 1)+')'"
     [title]="s + ' (' + count + ' items)'"
-    [hidden]="!showEmptyTabs && count == 0"
-  >
+    [hidden]="!showEmptyTabs && count == 0">
     {{s}} @if (count > 0) {
     <span class="count">({{count}})</span>
     }
@@ -20,8 +19,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
   <li
     class="Edit"
     (click)="editColumns = true"
-    title="Settings"
-  >
+    title="Settings">
     ⚙
   </li>
   } @if (showClearButton() || export) {
@@ -31,8 +29,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       (click)="clearTable($event)"
       [disabled]="loading"
       title="Clear sorting and filters; external search and column layout are retained"
-      class="Clear"
-    >
+      class="Clear">
       &#9776;&#8693; Clear
     </button>
     } @if (export) {
@@ -42,24 +39,21 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       alt="Export to excel"
       title="Export to excel"
       height="32"
-      class="Export"
-    />
+      class="Export" />
     }
   </div>
   }
 </ul>
 <div
   class="table-wrapper"
-  [style.maxHeight]="tableHeight"
->
+  [style.maxHeight]="tableHeight">
   <table class="table">
     <thead>
       <tr>
         @if (allowSelection) {
         <th
           style="width: 30px"
-          rowspan="2"
-        >
+          rowspan="2">
           # @let col = {_filtervisible: false, field: '_selected'}; @let filter = filterContains(col.field);
           <i
             (click)="filterToggle(col, $event)"
@@ -74,8 +68,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'equals', $event)"
               [ngModel]="filter.equals"
               [ngModelOptions]="{ standalone: true }"
-              title="Filter by selection"
-            >
+              title="Filter by selection">
               <option value="">-- All --</option>
               <option [value]="true">True</option>
               <option [value]="false">False</option>
@@ -91,7 +84,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         <th
           [style.minWidth.px]="col.width"
           [title]="col.headerTooltip || col.headerName || ''"
-          [ngClass]="{'pointer': col.sortable !== false, 'reorderable': isReorderable(col)}"
+          [ngClass]="headerClasses(col)"
           [draggable]="isReorderable(col)"
           (click)="headerClick(col)"
           (dragstart)="dragStart($event, col)"
@@ -99,8 +92,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           (drop)="dragDrop($event, col)"
           (dragend)="dragEnd()"
           [colSpan]="col.children?.length || 1"
-          [rowSpan]="(col.children?.length || 1) == 1 ? 2 : 1"
-        >
+          [rowSpan]="(col.children?.length || 1) == 1 ? 2 : 1">
           {{name}} @if (sortContains(col.field, 'desc')) {
           <i>&uarr;</i>
           } @if (sortContains(col.field, 'asc')) {
@@ -122,14 +114,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [ngModelOptions]="{ standalone: true }"
               multiple="multiple"
               title="Filter by {{name}}"
-              class="multilarge"
-            >
+              class="multilarge">
               <option
                 disabled
                 selected
                 hidden
-                [value]="null"
-              >
+                [value]="null">
                 Filter by {{name}}
               </option>
               <option>-- All --</option>
@@ -144,14 +134,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [name]="'ColFlt_'+colIndex"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              title="Filter by {{name}}"
-            >
+              title="Filter by {{name}}">
               <option
                 disabled
                 selected
                 hidden
-                [value]="null"
-              >
+                [value]="null">
                 Filter by {{name}}
               </option>
               <option>-- All --</option>
@@ -167,8 +155,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'equals', $event)"
               [ngModel]="filter.equals"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} equals"
-            />
+              placeholder="Filter by {{name}} equals" />
             <br />
             From:<br />
             <input
@@ -178,8 +165,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from"
-            />
+              placeholder="Filter by {{name}} from" />
             <br />
             To:<br />
             <input
@@ -189,8 +175,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to"
-            />
+              placeholder="Filter by {{name}} to" />
             } @case ('date') { From:<br />
             <input
               type="date"
@@ -199,8 +184,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from"
-            />
+              placeholder="Filter by {{name}} from" />
             <br />
             To:<br />
             <input
@@ -210,8 +194,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to"
-            />
+              placeholder="Filter by {{name}} to" />
             } @default {
             <input
               type="text"
@@ -220,8 +203,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'contains', $event)"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} contains"
-            />
+              placeholder="Filter by {{name}} contains" />
             } }
             <div>
               <button (click)="filterToggle(col, $event)">Close</button>
@@ -231,8 +213,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           <span
             class="resize"
             (mousedown)="startResize($event, col)"
-            (click)="$event.stopPropagation()"
-          ></span>
+            (click)="$event.stopPropagation()"></span>
         </th>
         }
       </tr>
@@ -243,14 +224,13 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         <th
           [style.minWidth.px]="col.width"
           [title]="col.headerTooltip || col.headerName || ''"
-          [ngClass]="{'pointer': col.sortable !== false, 'reorderable': isReorderable(col)}"
+          [ngClass]="headerClasses(col, parent)"
           [draggable]="isReorderable(col)"
           (click)="headerClick(col)"
           (dragstart)="dragStart($event, col, parent)"
           (dragover)="dragOver($event, col, parent)"
           (drop)="dragDrop($event, col, parent)"
-          (dragend)="dragEnd()"
-        >
+          (dragend)="dragEnd()">
           {{name}} @if (sortContains(col.field, 'desc')) {
           <i>&uarr;</i>
           } @if (sortContains(col.field, 'asc')) {
@@ -272,14 +252,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [ngModelOptions]="{ standalone: true }"
               multiple="multiple"
               title="Filter by {{name}}"
-              class="multilarge"
-            >
+              class="multilarge">
               <option
                 disabled
                 selected
                 hidden
-                [value]="null"
-              >
+                [value]="null">
                 Filter by {{name}}
               </option>
               <option>-- All --</option>
@@ -294,14 +272,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [name]="'ColFlt_'+colIndex"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              title="Filter by {{name}}"
-            >
+              title="Filter by {{name}}">
               <option
                 disabled
                 selected
                 hidden
-                [value]="null"
-              >
+                [value]="null">
                 Filter by {{name}}
               </option>
               <option>-- All --</option>
@@ -317,8 +293,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'equals', $event)"
               [ngModel]="filter.equals"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} equals"
-            />
+              placeholder="Filter by {{name}} equals" />
             <br />
             From:<br />
             <input
@@ -328,8 +303,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from"
-            />
+              placeholder="Filter by {{name}} from" />
             <br />
             To:<br />
             <input
@@ -339,8 +313,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to"
-            />
+              placeholder="Filter by {{name}} to" />
             } @case ('date') { From:<br />
             <input
               type="date"
@@ -349,8 +322,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from"
-            />
+              placeholder="Filter by {{name}} from" />
             <br />
             To:<br />
             <input
@@ -360,8 +332,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to"
-            />
+              placeholder="Filter by {{name}} to" />
             } @default {
             <input
               type="text"
@@ -370,8 +341,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'contains', $event)"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} contains"
-            />
+              placeholder="Filter by {{name}} contains" />
             } }
             <div>
               <button (click)="filterToggle(col, $event)">Close</button>
@@ -381,8 +351,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           <span
             class="resize"
             (mousedown)="startResize($event, col)"
-            (click)="$event.stopPropagation()"
-          ></span>
+            (click)="$event.stopPropagation()"></span>
         </th>
         } } }
       </tr>
@@ -392,8 +361,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       <tr>
         <td
           colspan="999"
-          style="min-height: 100px"
-        >
+          style="min-height: 100px">
           No data to display for page {{pageNumber}} of {{maxpage}}
         </td>
       </tr>
@@ -401,8 +369,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       <tr>
         <td
           colspan="999"
-          style="min-height: 100px"
-        >
+          style="min-height: 100px">
           Loading...
         </td>
       </tr>
@@ -412,20 +379,17 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         [ngClass]="{'selected': row._selected, 'loading': loading }"
         role="row"
         [attr.aria-rowindex]="rowIndex + 1"
-        [attr.aria-label]="'Row ' + (rowIndex + 1) + ' ' + row['_tracking'] + ' ' + (row['Title'] ?? '')"
-      >
+        [attr.aria-label]="'Row ' + (rowIndex + 1) + ' ' + row['_tracking'] + ' ' + (row['Title'] ?? '')">
         @if (allowSelection) { @if (row._selected) {
         <td
           class="pointer"
-          (click)="selectionChanged(row)"
-        >
+          (click)="selectionChanged(row)">
           ✔
         </td>
         } @else {
         <td
           class="pointer fs20"
-          (click)="selectionChanged(row)"
-        >
+          (click)="selectionChanged(row)">
           ☐
         </td>
         } } @for (col of columns; track col.field || col.headerName || $index; let colIndex = $index) { @if
@@ -436,8 +400,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           [title]="value || ''"
           [ngClass]="{'pointer': pointer, 'nowrap': child.nowrap, 'editable': child.spec && child.field, 'center': child.center || (type == 'date' && child.center !== false) || (type == 'number' && child.center !== false) || (type == 'boolean' && child.center !== false)}"
           (click)="handleCellClick(child, row, $event)"
-          role="cell"
-        >
+          role="cell">
           @if (child.spec && child.field && (allEditing || row._editing == child.field)) {
           <app-choice
             [field]="sharepointChoiceField(child.field)"
@@ -445,8 +408,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [spec]="sharepointChoiceSpec(child.spec, child.field)"
             [refreshKey]="sharepointChoiceRefreshKey(row, child.field)"
             (change)="handleCellClick(child, row, $event)"
-            (click)="$event.stopPropagation()"
-          >
+            (click)="$event.stopPropagation()">
           </app-choice>
           } @else { @switch (type) { @case ('renderer') {
           <div [spcRenderNode]="renderNode(child, value, row, rowIndex, colIndex, childIndex)"></div>
@@ -482,8 +444,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           [title]="value || ''"
           [ngClass]="{'pointer': pointer, 'nowrap': col.nowrap, 'editable': col.spec && col.field, 'center': col.center || (type == 'date' && col.center !== false) || (type == 'number' && col.center !== false) || (type == 'boolean' && col.center !== false)}"
           (click)="handleCellClick(col, row, $event)"
-          role="cell"
-        >
+          role="cell">
           @if (col.spec && col.field && (allEditing || row._editing == col.field)) {
           <app-choice
             [field]="sharepointChoiceField(col.field)"
@@ -491,8 +452,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [spec]="sharepointChoiceSpec(col.spec, col.field)"
             [refreshKey]="sharepointChoiceRefreshKey(row, col.field)"
             (change)="handleCellClick(col, row, $event)"
-            (click)="$event.stopPropagation()"
-          >
+            (click)="$event.stopPropagation()">
           </app-choice>
           } @else { @switch (type) { @case ('renderer') {
           <div [spcRenderNode]="renderNode(col, value, row, rowIndex, colIndex)"></div>
@@ -530,8 +490,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       <tr>
         <td
           colspan="999"
-          [style.height.px]="currentPage.length >= 5 ? 26 : currentPage.length == 4 ? 62 : currentPage.length == 3 ? 98 : currentPage.length == 2 ? 164 : 200"
-        >
+          [style.height.px]="currentPage.length >= 5 ? 26 : currentPage.length == 4 ? 62 : currentPage.length == 3 ? 98 : currentPage.length == 2 ? 164 : 200">
           <!-- Spacer row to prevent scrollbar cutting off last row -->
         </td>
       </tr>
@@ -542,27 +501,23 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
   <div style="float: right">
     <button
       (click)="pageNumber = 1"
-      [disabled]="pageNumber <= 2"
-    >
+      [disabled]="pageNumber <= 2">
       &lt;&lt;
     </button>
     <button
       (click)="pageNumber = pageNumber - 1"
-      [disabled]="pageNumber <= 1"
-    >
+      [disabled]="pageNumber <= 1">
       &lt;
     </button>
     Page {{pageNumber}} of {{maxpage}}
     <button
       (click)="pageNumber = pageNumber + 1"
-      [disabled]="pageNumber >= maxpage"
-    >
+      [disabled]="pageNumber >= maxpage">
       &gt;
     </button>
     <button
       (click)="pageNumber = maxpage"
-      [disabled]="pageNumber >= maxpage - 1"
-    >
+      [disabled]="pageNumber >= maxpage - 1">
       &gt;&gt;
     </button>
   </div>
@@ -572,8 +527,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
     style="float: right"
     name="PageSize"
     (change)="this.pageNumber = 1"
-    title="Select number of rows to display per page"
-  >
+    title="Select number of rows to display per page">
     <option [value]="10">10</option>
     <option [value]="25">25</option>
     <option [value]="50">50</option>
@@ -593,12 +547,10 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         class="Reset"
         type="button"
         value="Reset all filters, order and visibility"
-        (click)="resetFilters()"
-      />
+        (click)="resetFilters()" />
       <div
         class="Close"
-        (click)="editColumns = false"
-      >
+        (click)="editColumns = false">
         X
       </div>
     </h3>
@@ -620,8 +572,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             type="checkbox"
             [name]="'HideCol_'+colIndex+'_'+'all'"
             (click)="toggleChildren(heading, null, $event.target.checked)"
-            title="Toggle visibility for this group for all tabs"
-          />
+            title="Toggle visibility for this group for all tabs" />
         </td>
         @for (t of allTabs; track t) {
         <td [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : null">
@@ -629,8 +580,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             type="checkbox"
             [name]="'HideCol_'+colIndex+'_'+t"
             (click)="toggleChildren(heading, t, $event.target.checked)"
-            title="Toggle visibility for this group for {{t}} tab"
-          />
+            title="Toggle visibility for this group for {{t}} tab" />
         </td>
         }
       </tr>
@@ -644,8 +594,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             (click)="toggleRow(child, $event.target.checked)"
             [name]="'HideCol_'+colIndex+'_'+childIndex+'_'+'all'"
             [hidden]="typeof child.hide === 'function'"
-            title="Toggle visibility for all tabs"
-          />
+            title="Toggle visibility for all tabs" />
         </td>
         @for (t of allTabs; track t) {
         <td [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : null">
@@ -656,8 +605,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [ngModelOptions]="{ standalone: true }"
             [name]="'HideCol_'+colIndex+'_'+childIndex+'_'+t"
             [disabled]="typeof child.hide === 'function'"
-            title="Toggle visibility for {{t}} tab"
-          />
+            title="Toggle visibility for {{t}} tab" />
         </td>
         }
       </tr>
@@ -670,8 +618,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             (click)="toggleRow(heading, $event.target.checked)"
             [name]="'HideCol_'+colIndex+'_'+'all'"
             [hidden]="typeof heading.hide === 'function'"
-            title="Toggle visibility for all tabs"
-          />
+            title="Toggle visibility for all tabs" />
         </td>
         @for (t of allTabs; track t) {
         <td [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : null">
@@ -682,8 +629,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [ngModelOptions]="{ standalone: true }"
             [name]="'HideCol_'+colIndex+'_'+t"
             [disabled]="typeof heading.hide === 'function'"
-            title="Toggle visibility for {{t}} tab"
-          />
+            title="Toggle visibility for {{t}} tab" />
         </td>
         }
       </tr>
