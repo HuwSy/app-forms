@@ -1,6 +1,6 @@
 {
   "name": "sample",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "scripts": {
     "ng": "ng",
     "spc": "cd ../sharepoint-choice && npm install && npm run build && cd ../sample",
@@ -13,7 +13,7 @@
     "sharepoint-choice": "file:../sharepoint-choice/dist/sharepoint-choice"
   },
   "devDependencies": {
-    "@angular/build": "^22.0.0",
-    "@angular/cli": "^22.0.0"
+    "@angular/build": "^22",
+    "@angular/cli": "^22"
   }
 }
