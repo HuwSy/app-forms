@@ -1,11 +1,14 @@
 {
   "name": "sharepoint-choice",
-  "version": "22.3.1",
+  "version": "22.3.6",
   "description": "SharePoint driven multi choice and form fields",
   "scripts": {
     "ng": "ng",
     "build": "ng build sharepoint-choice",
     "test": "ng test sharepoint-choice --watch=false"
+  },
+  "exports": {
+    ".": "./src/public-api.ts"
   },
   "private": false,
   "sideEffects": false,
@@ -25,9 +28,9 @@
     "@bobbyquantum/ngx-editor": "^22",
     "@kenjiuno/msgreader": "^1",
     "@pnp/sp": "^4",
-    "@turbowarp/jszip": "^3",
+    "@turbowarp/jszip": "^4",
     "buffer": "^6",
-    "devextreme-exceljs-fork": "^4",
+    "devextreme-exceljs-fork": "^6",
     "prosemirror-state": "^1",
     "postal-mime": "^4"
   },
@@ -36,7 +39,6 @@
     "@angular/cli": "^22",
     "@types/office-js": "^1",
     "happy-dom": "^21",
-    "ng-packagr": "^22",
     "typescript": "^6",
     "vitest": "^5"
   }
