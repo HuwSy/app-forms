@@ -1,134 +1,127 @@
-<h2>{{description}}</h2>
+<main class="Sample">
+  <header class="SampleHeader">
+    <div>
+      <p class="Eyebrow">SharePoint Choice</p>
+      <h1>{{ description }}</h1>
+      <p class="Intro">A live list dashboard and metadata-driven editor, hosted in your SharePoint site.</p>
+    </div>
+    <div class="SiteContext" *ngIf="context">
+      <span>Connected site</span>
+      <strong>{{ context }}</strong>
+    </div>
+  </header>
 
-<!-- DASHBOARD VIEW -->
-<div *ngIf="dashboard">
+  <section class="Toolbar" aria-label="List options">
+    <label for="list-title">SharePoint list</label>
+    <input id="list-title" name="listTitle" [(ngModel)]="listTitle" (keyup.enter)="loadList()">
+    <button type="button" class="SecondaryButton" (click)="loadList()" [disabled]="loading">Load list</button>
+    <button type="button" class="PrimaryButton" (click)="startNewItem()" [disabled]="loading || editableFields.length === 0">
+      + New item
+    </button>
+  </section>
 
-  <div style="float:left; padding:8px" *ngIf="perm['Members']">
-    <a href="?aid=0">&#10012; Add new</a>
-    <a (click)="allEditing = !allEditing">&#9998; Toggle Edit</a>
-  </div>
+  <div class="Notice Error" role="alert" *ngIf="errorMessage">{{ errorMessage }}</div>
+  <div class="Notice Success" role="status" *ngIf="statusMessage">{{ statusMessage }}</div>
 
-  <input [(ngModel)]="search.Title" placeholder="Search title" name="Title">
-  <br>
+  <section class="Summary" aria-label="SharePoint capabilities">
+    <div class="SummaryCard">
+      <span class="SummaryValue">{{ tableData['List items'].length }}</span>
+      <span class="SummaryLabel">Items loaded</span>
+    </div>
+    <div class="SummaryCard">
+      <span class="SummaryValue">{{ editableFields.length }}</span>
+      <span class="SummaryLabel">Editable fields from list schema</span>
+    </div>
+    <div class="SummaryCard">
+      <span class="SummaryValue">{{ selectedCount }}</span>
+      <span class="SummaryLabel">Selected rows</span>
+    </div>
+    <div class="SummaryCard">
+      <span class="SummaryValue">{{ permissions.userId || '—' }}</span>
+      <span class="SummaryLabel">Current SharePoint user ID</span>
+    </div>
+  </section>
 
-  <app-table
-      [allData]="{'Results Sample Table': data}"
-      [allCols]="[
-        {'headerName':'Id','field':'Id'},
-        {'field':'Title'},
-        {'field':'Modified'},
-        {'field':'Category'},
-        {'field':'Editor'},
-        {'field':'UrlField'}
-      ]"
-      [export]="{}"
+  <section class="Panel" *ngIf="!isFormVisible">
+    <div class="PanelHeading">
+      <div>
+        <h2>{{ listTitle }} items</h2>
+        <p>Search, sort, select, export, and open a custom detail view from the table.</p>
+      </div>
+      <label class="SearchBox">
+        <span class="VisuallyHidden">Filter list items by title</span>
+        <input
+          name="titleSearch"
+          [(ngModel)]="searchText"
+          (ngModelChange)="updateSearch()"
+          placeholder="Filter by title">
+      </label>
+    </div>
+
+    <p class="Loading" *ngIf="loading" role="status">Loading list fields and items…</p>
+    <app-table
+      *ngIf="!loading"
+      [allData]="tableData"
+      [allCols]="columns"
+      [allTabs]="['List items']"
+      [selectedTab]="'List items'"
+      [export]="exportOptions"
       [loading]="loading"
       [allowSelection]="true"
-      [hyperlinkRow]="hyperlink"
-      [allTabs]="['Results Sample Table','Some empty data']"
-      [selectedTab]="'Results Sample Table'"
-      [pageSize]="1000"
       [allowHideColumns]="true"
       [showEmptyTabs]="true"
-      [hyperlinkTarget]="'_blank'"
+      [pageSize]="25"
       [search]="search"
-      [allEditing]="allEditing"
       [rowClicked]="rowClicked"
       (selected)="onSelected($event)"
       (cleared)="onCleared()"
       (clicked)="onClicked($event)">
-  </app-table>
+    </app-table>
+  </section>
 
-</div>
-
-<!-- FORM VIEW -->
-<div *ngIf="!dashboard">
-
-  <ul class="Tasks">
-    <li *ngFor="let s of tabs" [hidden]="!(stage == s.tab || neededStage(s.tab))">
-      <div [title]="s.status + (s.owner ? ' ('+s.owner+')' : '')">{{s.display}}</div>
-    </li>
-  </ul>
-
-  <form ngNativeValidate #input (keydown.enter)="enterKey($event)">
-
-    <!-- BASIC TEXT FIELD -->
-    <app-choice [form]="form" [spec]="spec" field="Title" [disabled]="stage=='View'"></app-choice>
-
-    <!-- FILE ATTACHMENTS TO LIST ITEM -->
-    <app-choice [form]="form" [spec]="spec" field="Attachments" [disabled]="stage=='View'"></app-choice>
-
-    <!-- RICH TEXT APPEND-ONLY -->
-    <app-choice
-      [form]="form"
-      [spec]="spec"
-      field="CommentHistory"
-      [override]='{"TypeAsString":"Note","RichText":true,"AppendOnly":true}'
-      [versions]="versions"
-      [disabled]="stage=='View'">
-    </app-choice>
-
-    <!-- AUTOCOMPLETE TEXT FIELD -->
-    <app-choice
-      [form]="form"
-      [spec]="spec"
-      field="Title"
-      [text]="titleSearch">
-    </app-choice>
-
-    <!-- FILE UPLOAD WITH OPTIONS TO FOLDERS LINKED TO LIST ITEM -->
-    <app-choice
-      [form]="files"
-      [override]="{'TypeAsString':'Attachments'}"
-      [field]="stage"
-      [file]="fileOptions">
-    </app-choice>
-
-    <!-- MULTI-CHOICE FIELD FROM API BASED DATA -->
-    <app-choice
-      [form]="form"
-      [spec]="spec"
-      field="Categories">
-    </app-choice>
-
-    <!-- PEOPLE PICKER FIELD -->
-    <app-choice
-      [form]="form"
-      [spec]="spec"
-      field="Editor">
-    </app-choice>
-
-    <!-- URL FIELD -->
-    <app-choice
-      [form]="form"
-      [spec]="spec"
-      field="UrlField">
-    </app-choice>
-
-    <!-- LOOKUP SEARCH FIELD WITH FILTER -->
-    <app-choice
-      [form]="form"
-      [spec]="spec"
-      field="LookupField"
-      [text]="lookupSearch">
-    </app-choice>
-
-    <!-- MULTI-LINE CUSTOM ARRAY INTO THE LIST ITEM -->
-    <div *ngFor="let d of form.PlainTextMultiLine; let i = index">
-      <input type="date" [(ngModel)]="d.DateIntoJSONObj" name="Date_{{i}}">
-      <input type="text" [(ngModel)]="d.TextIntoJSONObj" name="Text_{{i}}">
-    </div>
-    <div (click)="addPlainText()">Add</div>
-
-    <!-- ACTIONS -->
-    <div class="Actions">
-      <div style="float:left" *ngIf="stage=='New'">
-        <button [disabled]="!input.checkValidity()" (click)="save('')">Start</button>
-      </div>
-      <div style="float:right">
-        <button (click)="close()">Close</button>
+  <section class="Panel Editor" *ngIf="isFormVisible">
+    <div class="PanelHeading">
+      <div>
+        <h2>{{ form['Id'] ? 'Edit item' : 'Create item' }}</h2>
+        <p>Fields are rendered from the selected list's SharePoint schema.</p>
       </div>
     </div>
+    <form (ngSubmit)="saveItem()">
+      <app-choice
+        *ngFor="let field of editableFields"
+        [form]="form"
+        [spec]="fields"
+        [field]="field.name"
+        [file]="field.definition.TypeAsString === 'Attachments' ? fileOptions : undefined">
+      </app-choice>
+      <div class="Actions">
+        <button type="button" class="SecondaryButton" (click)="cancelForm()" [disabled]="saving">Cancel</button>
+        <button type="submit" class="PrimaryButton" [disabled]="saving || editableFields.length === 0">
+          {{ saving ? 'Saving…' : 'Save item' }}
+        </button>
+      </div>
+    </form>
+  </section>
 
-  </form>
-</div>
+  <div class="ModalOverlay" *ngIf="selectedRow" (click)="closeDetails()">
+    <section
+      class="DetailsModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="details-title"
+      (click)="$event.stopPropagation()">
+      <div class="PanelHeading">
+        <div>
+          <p class="Eyebrow">List item</p>
+          <h2 id="details-title">Item {{ itemId(selectedRow) }}</h2>
+        </div>
+        <button type="button" class="IconButton" aria-label="Close details" (click)="closeDetails()">×</button>
+      </div>
+      <pre>{{ selectedRow | json }}</pre>
+      <div class="Actions">
+        <button type="button" class="SecondaryButton" (click)="closeDetails()">Close</button>
+        <button type="button" class="PrimaryButton" (click)="editSelectedItem()">Edit item</button>
+      </div>
+    </section>
+  </div>
+</main>
