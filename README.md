@@ -99,7 +99,7 @@ From `sample`:
 
 ```bash
 npm install --include=peer --install-links
-npm run spc
+npm run spc # optional
 npm run bundle
 ```
 
@@ -128,8 +128,8 @@ office-addin-dev-certs install --days 3650
 
 Place the generated certificate and key at the paths configured for the sample app:
 
-- `sample/localhost.crt`
-- `sample/localhost.key`
+- `../localhost.crt`
+- `../localhost.key`
 
 These local certificate files are not checked into the repository.
 
