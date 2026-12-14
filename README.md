@@ -1,6 +1,6 @@
 # app-forms
 
-A set of simple reusable Angular controls to use within SharePoint for rapid prototyping and development. Originally in AngularJS/JavaScript and progressed to run within Angular (2+) within an included SPFx wrapper. This gives table controls, dynamic form fields driven off list data and type from schema and some helper utils. 
+A set of simple reusable Angular controls to use within SharePoint for rapid prototyping and development. Originally in AngularJS/JavaScript and progressed to run within Angular (2+) within an included SPFx wrapper. This gives table controls, dynamic form fields driven off list data and type from schema and some helper utils.
 
 This repository contains three main related pieces:
 
@@ -9,6 +9,7 @@ This repository contains three main related pieces:
 - `angular-wrapper`: an SPFx web part that loads a bundled Angular app from a document library folder and renders it on the page
 
 Additionally this has
+
 - `sharepoint-choice.json`: a sample file to upload to the tenancy app catalog under /sites/AppCatalog/SiteAssets which houses reused config settings between all apps on the tenancy
 - `AngularJS`: the start of this journey and kept only for nostalgia
 
@@ -42,10 +43,11 @@ sharepoint-choice/src/public-api.ts
 
 The sample app demonstrates how to:
 
-- bootstrap a standalone Angular component into a page
-- render `SharepointChoiceComponent`
-- render `SharepointChoiceTable`
-- use `SharepointChoiceUtils` against a SharePoint site
+- load list items and permissions from the current SharePoint site with `SharepointChoiceUtils`
+- search, sort, select, and export list rows with `SharepointChoiceTable`
+- open a consumer-defined details modal from a table cell callback
+- generate an editable form from the selected list's field metadata with `SharepointChoiceComponent`
+- render the field types and attachment controls supported by the list schema
 
 The sample component selector is:
 
@@ -96,7 +98,7 @@ sharepoint-choice/dist/sharepoint-choice
 From `sample`:
 
 ```bash
-npm install
+npm install --include=peer --install-links
 npm run spc
 npm run bundle
 ```
@@ -106,6 +108,8 @@ Notes:
 - `npm run spc` builds the local `sharepoint-choice` package first
 - the sample app uses Angular's `@angular/build:application` builder
 - with that builder, browser assets are emitted under the `browser` output directory by default
+- `npm start` runs the HTTPS development server on `https://localhost:443`
+- the sample opens the SharePoint list named `List` by default; enter another list title in the page or use `?list=YourList`
 
 Given the current `sample/angular.json`, the bundled browser assets are expected under:
 
@@ -115,17 +119,40 @@ sample/dist/sample/browser
 
 ### Local HTTPS for SharePoint-hosted debugging
 
-If you want to test against SharePoint pages over localhost, generate a dev certificate:
+The SharePoint page loads the sample's JavaScript and CSS from localhost, so the sample dev server must use HTTPS. Generate and trust a local development certificate:
 
 ```bash
 npm install -g office-addin-dev-certs
 office-addin-dev-certs install --days 3650
 ```
 
-Then place the generated certificate files where the sample app expects them:
+Place the generated certificate and key at the paths configured for the sample app:
 
 - `sample/localhost.crt`
 - `sample/localhost.key`
+
+These local certificate files are not checked into the repository.
+
+### Start the DEV hosted workbench with F5
+
+The root VS Code launch configuration **SharePoint hosted workbench (DEV)** starts both the Angular sample and the SPFx wrapper, then opens Edge at the configured DEV workbench URL (using powershell define the default domain via `[Environment]::SetEnvironmentVariable('SPFX_SERVE_TENANT_DOMAIN', '<tenant>.sharepoint.com', 'User')`).
+
+Before pressing F5:
+
+1. Install dependencies in `sharepoint-choice`, `sample` (`npm install --include=peer --install-links`), and `angular-wrapper`.
+2. Build the library and sample dependency from `sample` with `npm run spc`.
+3. Generate and place the trusted localhost certificate files as described above.
+4. Ensure the `Angular Wrapper` app is available on the DEV site so the hosted workbench can add it.
+
+Add **Angular Wrapper** to the hosted workbench and configure its properties:
+
+| Property       | Value                   |
+| -------------- | ----------------------- |
+| `Folder`       | `https://localhost:443` |
+| `Selector`     | `app-sample`            |
+| `ESBuild used` | checked                 |
+
+The wrapper supplies the current site URL to the sample. Choose a list available on that site in the sample's **SharePoint list** box. The development server allows cross-origin asset loading from the DEV SharePoint origin.
 
 ## Running Through SPFx With `angular-wrapper`
 
@@ -259,42 +286,50 @@ If an LCID or region is not in the built-in map, the component falls back to `en
 
 ### Inputs
 
-| Input | Type | Description |
-|-------|------|-------------|
-| `form` | `SharepointChoiceForm` | Backing object for the field values. |
-| `spec` | `SharepointChoiceList | undefined` | List field metadata keyed by internal name. |
-| `override` | `string | SharepointChoiceField | undefined` | Metadata override for the current field. String values are parsed as JSON. |
-| `disabled` | `boolean` | Disables the control. |
-| `versions` | `SharepointChoiceForm[] | undefined` | Version history for display helpers. |
-| `prefix` | `string` | Prefix added to generated form control names. |
-| `field` | `string` | Internal field name to bind. |
-| `text` | `object` | Text and note field configuration. |
-| `select` | `object` | Choice field configuration. |
-| `file` | `object` | Attachment and document field configuration. |
+| Input      | Type                    | Description                                   |
+| ---------- | ----------------------- | --------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------- |
+| `form`     | `SharepointChoiceForm`  | Backing object for the field values.          |
+| `spec`     | `SharepointChoiceList   | undefined`                                    | List field metadata keyed by internal name. |
+| `override` | `string                 | SharepointChoiceField                         | undefined`                                  | Metadata override for the current field. String values are parsed as JSON. |
+| `disabled` | `boolean`               | Disables the control.                         |
+| `versions` | `SharepointChoiceForm[] | undefined`                                    | Version history for display helpers.        |
+| `prefix`   | `string`                | Prefix added to generated form control names. |
+| `field`    | `string`                | Internal field name to bind.                  |
+| `text`     | `object`                | Text and note field configuration.            |
+| `select`   | `object`                | Choice field configuration.                   |
+| `file`     | `object`                | Attachment and document field configuration.  |
 
 `tooltip` is internal component state, not a public input.
+
+### Field state
+
+`stateChange` emits the field's current interaction and validation state. It includes `dirty`/`pristine`, `touched`/`untouched`, `valid`/`invalid`, `pending`, `disabled`, and validation error keys.
 
 ### `text` configuration
 
 ```ts
+import type { SharepointChoiceSearchResult } from 'sharepoint-choice';
+
 {
   pattern?: string;
   height?: number;
   width?: number;
-  search?: Function;
-  select?: Function;
-  parent?: any;
+  search?: (searchText: string, parent?: unknown) => SharepointChoiceSearchResult[] | Promise<SharepointChoiceSearchResult[]>;
+  select?: (result: SharepointChoiceSearchResult, parent?: unknown) => void | Promise<void>;
+  parent?: unknown;
 }
 ```
 
-| Property | Description |
-|----------|-------------|
-| `pattern` | Regex validation pattern for text input. |
-| `height` | Textarea height in pixels. |
-| `width` | Minimum width in pixels. |
-| `search` | Async callback for autocomplete results. |
-| `select` | Callback when an autocomplete item is chosen. |
-| `parent` | Optional callback context object. |
+`SharepointChoiceSearchResult` is exported by the package. Dynamic API responses should be treated as `unknown` by consumers and narrowed before use.
+
+| Property  | Description                                   |
+| --------- | --------------------------------------------- |
+| `pattern` | Regex validation pattern for text input.      |
+| `height`  | Textarea height in pixels.                    |
+| `width`   | Minimum width in pixels.                      |
+| `search`  | Async callback for autocomplete results.      |
+| `select`  | Callback when an autocomplete item is chosen. |
+| `parent`  | Optional callback context object.             |
 
 ### `select` configuration
 
@@ -306,10 +341,10 @@ If an LCID or region is not in the built-in map, the component falls back to `en
 }
 ```
 
-| Property | Description |
-|----------|-------------|
-| `none` | Label for a null option. |
-| `other` | Label for an "Other" option. |
+| Property | Description                                |
+| -------- | ------------------------------------------ |
+| `none`   | Label for a null option.                   |
+| `other`  | Label for an "Other" option.               |
 | `filter` | Function used to filter available choices. |
 
 ### `file` configuration
@@ -330,34 +365,34 @@ If an LCID or region is not in the built-in map, the component falls back to `en
 }
 ```
 
-| Property | Description |
-|----------|-------------|
-| `extract` | Extract ZIP, EML, or MSG contents where supported. |
-| `check` | Show checkboxes against files. |
-| `accept` | File input accept filter. |
-| `download` | Force download links instead of opening a new tab. |
+| Property     | Description                                             |
+| ------------ | ------------------------------------------------------- |
+| `extract`    | Extract ZIP, EML, or MSG contents where supported.      |
+| `check`      | Show checkboxes against files.                          |
+| `accept`     | File input accept filter.                               |
+| `download`   | Force download links instead of opening a new tab.      |
 | `uploadonly` | Hide existing files and only allow upload interactions. |
-| `archive` | Field name used to mark archived files. |
-| `view` | `0` all, `1` not archived, `-1` archived. |
-| `doctypes` | Allowed document type values. |
-| `doctype` | Field name that stores document type. |
-| `notes` | Field name used for file notes. |
-| `spec` | Additional field metadata used for file-level editing. |
+| `archive`    | Field name used to mark archived files.                 |
+| `view`       | `0` all, `1` not archived, `-1` archived.               |
+| `doctypes`   | Allowed document type values.                           |
+| `doctype`    | Field name that stores document type.                   |
+| `notes`      | Field name used for file notes.                         |
+| `spec`       | Additional field metadata used for file-level editing.  |
 
 ### Output
 
 ```ts
 @Output() change = new EventEmitter<{
   field: string;
-  value: any;
+  value: unknown;
   target: HTMLElement;
 }>();
 ```
 
-| Property | Description |
-|----------|-------------|
-| `field` | Internal field name. |
-| `value` | Updated value. For multi-value structures, `.results` is emitted where applicable. |
+| Property | Description                                                                                     |
+| -------- | ----------------------------------------------------------------------------------------------- |
+| `field`  | Internal field name.                                                                            |
+| `value`  | Updated value. For multi-value structures, `.results` is emitted where applicable.              |
 | `target` | The component host element, not necessarily the inner native control that triggered the update. |
 
 ### Behavior summary
@@ -381,49 +416,63 @@ If an LCID or region is not in the built-in map, the component falls back to `en
 - inline editing using `SharepointChoiceComponent`
 - column hide/show, resize, and reorder
 - hyperlink rows
+- per-column click callbacks for consumer-defined actions or modals (rather than built-in expandable row details)
 - custom cell renderers
 - Excel export
 - memoized row, column, page, and renderer caching
 
+### Selection
+
+When `allowSelection` is enabled, row selections are retained while paging within the same tab. The `selected` output includes the selected rows across that tab's current filtered result, not only the current page. Selection is tracked per row, so switching tabs changes the active tab reported by the output.
+
+### Sorting
+
+Sorting is configured independently for each tab, and multiple sort columns can be active on the same tab. Sort order is applied in the order the columns were added: the first column is the primary sort, and later columns break ties. Clicking a sortable column header adds it in ascending order; clicking it again changes it to descending, and a third click removes that column from the sort. Sort state is persisted with the table state.
+
 ### Inputs
 
-| Input | Type | Description |
-|-------|------|-------------|
-| `allData` | `SharepointChoiceTabs` | Full dataset keyed by tab name. |
-| `allCols` | `SharepointChoiceColumn[]` | Column definitions. |
-| `allTabs` | `string[]` | Optional explicit tab order. |
-| `selectedTab` | `string | undefined` | Active tab. |
-| `pageSize` | `number` | Rows per page. |
-| `loading` | `boolean` | Loading state. |
-| `search` | `SharepointChoiceRowChild | undefined` | External search filter applied before per-column filtering. |
-| `prefix` | `string` | Prefix for local storage keys. |
-| `tableHeight` | `string` | Table container height. |
-| `allEditing` | `boolean` | Render editable cells in edit mode by default. |
-| `allowHideColumns` | `boolean` | Enable hide/show UX. |
-| `showEmptyTabs` | `boolean` | Include tabs with no rows. |
-| `allowSelection` | `boolean` | Enable row selection UI. |
-| `rowClicked` | `Function | undefined` | Optional row click callback. |
-| `hyperlinkRow` | `Function | undefined` | Optional row-to-URL callback. |
-| `hyperlinkTarget` | `string` | Link target for hyperlink rows. |
-| `export` | `SharepointChoiceExportOptions | undefined` | Export configuration. |
+| Input              | Type                           | Description                                    |
+| ------------------ | ------------------------------ | ---------------------------------------------- | ----------------------------------------------------------- |
+| `allData`          | `SharepointChoiceTabs`         | Full dataset keyed by tab name.                |
+| `allCols`          | `SharepointChoiceColumn[]`     | Column definitions.                            |
+| `allTabs`          | `string[]`                     | Optional explicit tab order.                   |
+| `selectedTab`      | `string                        | undefined`                                     | Active tab.                                                 |
+| `pageSize`         | `number`                       | Rows per page.                                 |
+| `loading`          | `boolean`                      | Loading state.                                 |
+| `search`           | `SharepointChoiceRowChild      | undefined`                                     | External search filter applied before per-column filtering. |
+| `prefix`           | `string`                       | Prefix for local storage keys.                 |
+| `tableHeight`      | `string`                       | Table container height.                        |
+| `allEditing`       | `boolean`                      | Render editable cells in edit mode by default. |
+| `allowHideColumns` | `boolean`                      | Enable hide/show UX.                           |
+| `showEmptyTabs`    | `boolean`                      | Include tabs with no rows.                     |
+| `allowSelection`   | `boolean`                      | Enable row selection UI.                       |
+| `rowClicked`       | `Function                      | undefined`                                     | Optional row click callback.                                |
+| `hyperlinkRow`     | `Function                      | undefined`                                     | Optional row-to-URL callback.                               |
+| `hyperlinkTarget`  | `string`                       | Link target for hyperlink rows.                |
+| `export`           | `SharepointChoiceExportOptions | undefined`                                     | Export configuration.                                       |
 
 ### Outputs
 
-| Output | Type | Description |
-|--------|------|-------------|
-| `selected` | `EventEmitter<{ data, tab }>` | Emits selected rows for the active tab. |
-| `cleared` | `EventEmitter<void>` | Emits when table state is cleared. |
-| `clicked` | `EventEmitter<{ row, target }>` | Emits row click data when no callback overrides it. |
+| Output           | Type                                                | Description                                         |
+| ---------------- | --------------------------------------------------- | --------------------------------------------------- |
+| `selected`       | `EventEmitter<{ data, tab }>`                       | Emits selected rows for the active tab.             |
+| `cleared`        | `EventEmitter<void>`                                | Emits when table state is cleared.                  |
+| `clicked`        | `EventEmitter<{ row, target }>`                     | Emits row click data when no callback overrides it. |
+| `rowStateChange` | `EventEmitter<SharepointChoiceRowStateChangeEvent>` | Emits field and aggregate row edit state.           |
+
+The table stores the aggregate in the row's non-enumerable `_editState` property and emits it through `rowStateChange`. Consumers can select dirty rows with `rows.filter(row => row._editState?.dirty)`. Reassigning table data preserves dirty state for the same row objects, so consumers can merge fresh source rows with retained dirty rows; non-dirty row state resets on data reassignment. The state includes per-field states and an aggregate `complete` flag: it is `false` until each visible editable column has reported its state, so `valid` is only `true` once the full row has been observed and is valid. Changing `refreshKey` explicitly resets row edit state.
+
+Dirty rows receive a subtle amber background tint; hovering a dirty row uses a slightly stronger tint.
 
 ### Internal caching
 
-| Cache | Purpose |
-|-------|---------|
-| `_colsCache` | Computed visible columns per tab |
-| `_rowsCache` | Filtered and sorted rows per tab |
-| `_pageCache` | Current page slice |
-| `_fieldMapCache` | Parsed dot-path field segments |
-| `_nodeCache` | Cached renderer node output |
+| Cache            | Purpose                          |
+| ---------------- | -------------------------------- |
+| `_colsCache`     | Computed visible columns per tab |
+| `_rowsCache`     | Filtered and sorted rows per tab |
+| `_pageCache`     | Current page slice               |
+| `_fieldMapCache` | Parsed dot-path field segments   |
+| `_nodeCache`     | Cached renderer node output      |
 
 ## `SharepointChoiceUtils`
 
@@ -439,37 +488,39 @@ If no context is supplied, the utility attempts to derive one from the current S
 
 ### Exposed properties
 
-| Property | Type | Description |
-|----------|------|-------------|
+| Property  | Type     | Description                                       |
+| --------- | -------- | ------------------------------------------------- |
 | `context` | `string` | Resolved site URL used for SharePoint operations. |
-| `sp` | `SPFI` | PnP JS instance configured against `context`. |
+| `sp`      | `SPFI`   | PnP JS instance configured against `context`.     |
 
 ### Method summary
 
-| Method | Returns | Purpose |
-|--------|---------|---------|
-| `permissions()` | `Promise<SharepointChoicePermission>` | Builds a flattened permission or group map for the current user. |
-| `hasPermission(object, permissions)` | `Promise<boolean>` | Checks effective SharePoint permissions against `PermissionKind` values. |
-| `search(query, limit?, page?, sort?, select?, detail?, filter?)` | `Promise<SearchResults>` | Runs SharePoint search. |
-| `fields(listTitle)` | `Promise<SharepointChoiceList>` | Loads and normalizes list field metadata. |
-| `data(id, listTitle)` | `Promise<SharepointChoiceForm>` | Loads one list item and normalizes values. |
-| `version(id, listTitle, spec?)` | `Promise<SharepointChoiceForm[]>` | Loads version history and computes changed fields. |
-| `msalApi(endpoint, tokenRole, method?, body?, dataType?, environment?)` | `Promise<any>` | Calls a mapped API using MSAL. |
-| `callApi(tenant, clientId, scope, url?, method?, body?, dataType?)` | `Promise<any>` | Generic MSAL-authenticated API caller. |
-| `save(form, original, listTitle)` | `Promise<number>` | Creates or updates a SharePoint list item and attachments. |
-| `param(name)` | `string | undefined` | Reads a query-string parameter. |
-| `ensurePath(path, start)` | `Promise<void>` | Ensures a folder path exists. |
-| `getRoot(list)` | `Promise<string>` | Returns a list root folder URL. |
-| `getFiles(path, additional?)` | `Promise<SharepointChoiceAttachment[]>` | Loads files and list item metadata from a folder. |
-| `relocateFolder(source, destination)` | `Promise<string | null>` | Moves a folder. |
-| `saveFiles(path, additional?, url?, files?, metadata?)` | `Promise<void>` | Saves uploaded files and applies metadata. |
+| Method                                                                                       | Returns                                 | Purpose                                                                          |
+| -------------------------------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------- |
+| `permissions()`                                                                              | `Promise<SharepointChoicePermission>`   | Builds a flattened permission or group map for the current user.                 |
+| `hasPermission(object, permissions)`                                                         | `Promise<boolean>`                      | Checks effective SharePoint permissions against `PermissionKind` values.         |
+| `search(query, limit?, page?, sort?, select?, detail?, filter?)`                             | `Promise<SearchResults>`                | Runs SharePoint search.                                                          |
+| `fields(listTitle)`                                                                          | `Promise<SharepointChoiceList>`         | Loads and normalizes list field metadata.                                        |
+| `data(id, listTitle)`                                                                        | `Promise<SharepointChoiceForm>`         | Loads one list item and normalizes values.                                       |
+| `version(id, listTitle, spec?)`                                                              | `Promise<SharepointChoiceForm[]>`       | Loads version history and computes changed fields.                               |
+| `msalApi(endpoint, tokenRole, method?, body?, dataType?, environment?, signal?)`             | `Promise<any>`                          | Calls a mapped API using a reused MSAL client; accepts an optional abort signal. |
+| `callApi(tenant, clientId, scope, url?, method?, body?, dataType?, suppressAlert?, signal?)` | `Promise<any>`                          | Generic MSAL-authenticated API caller; accepts an optional abort signal.         |
+| `save(form, original, listTitle)`                                                            | `Promise<number>`                       | Creates or updates a SharePoint list item and attachments.                       |
+| `param(name)`                                                                                | `string                                 | undefined`                                                                       | Reads a query-string parameter. |
+| `ensurePath(path, start)`                                                                    | `Promise<void>`                         | Ensures a folder path exists.                                                    |
+| `getRoot(list)`                                                                              | `Promise<string>`                       | Returns a list root folder URL.                                                  |
+| `getFiles(path, additional?)`                                                                | `Promise<SharepointChoiceAttachment[]>` | Loads files and list item metadata from a folder.                                |
+| `relocateFolder(source, destination)`                                                        | `Promise<string                         | null>`                                                                           | Moves a folder.                 |
+| `saveFiles(path, additional?, url?, files?, metadata?)`                                      | `Promise<void>`                         | Saves uploaded files and applies metadata.                                       |
+
+`callApi` and `msalApi` return raw API payloads; assign those results to `unknown` and validate their shape before accessing properties.
 
 ### Important note on `permissions()`
 
 `permissions()` does not compute full effective SharePoint permissions in the same way as `hasPermission()`. It builds a flat `perms` object from:
 
 - current SharePoint group memberships
-- optional entries from a hidden `Security` list when present, this can be used with a list item per permission and secured to only that permission to facilitate nested permission discovery which can happen in some tenancies.
+- optional entries from a hidden `Security` list when present, this can be used with a list item per permission and secured to only that permission to facilitate nested permission discovery which can happen in some tenancies. If the list is absent, these optional entries are skipped; other lookup failures still fail closed.
 
 Use `hasPermission()` when you need an object-level effective-permission check against SharePoint permission kinds.
 
