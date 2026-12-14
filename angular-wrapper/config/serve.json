@@ -4,5 +4,5 @@
   "https": true,
   "keyPath": "../../localhost.key",
   "certPath": "../../localhost.crt",
-  "initialPage": "https://{tenantDomain}/sites/DEV/_layouts/15/workbench.aspx"
+  "initialPage": "https://${env:SPFX_SERVE_TENANT_DOMAIN}/_layouts/15/workbench.aspx"
 }
