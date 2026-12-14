@@ -6,7 +6,7 @@
     "spc": "cd ../sharepoint-choice && npm install && npm run build && cd ../sample",
     "install": "npm install --include=peer --install-links",
     "start": "ng serve",
-    "bundle": "ng build --aot --delete-output-path --output-hashing=none",
+    "bundle": "ng build --aot --delete-output-path --output-hashing=none"
   },
   "dependencies": {
     "sharepoint-choice": "file:../sharepoint-choice/dist/sharepoint-choice"
