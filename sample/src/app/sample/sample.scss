@@ -175,6 +175,20 @@ button:disabled {
   margin-bottom: 18px;
 }
 
+.PermissionCheck {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.PermissionResult {
+  margin-bottom: 0;
+  border: 1px solid #b7c5d2;
+  color: #566b86;
+  background: #f7f9fb;
+}
+
 .SearchBox input {
   min-width: 240px;
 }
@@ -224,7 +238,8 @@ button:disabled {
 }
 
 .DetailsModal,
-.ApiModal {
+.ApiModal,
+.UtilityModal {
   overflow: auto;
   padding: 20px;
   border-radius: 8px;
@@ -239,6 +254,11 @@ button:disabled {
 
 .ApiModal {
   width: min(760px, 100%);
+  max-height: 90vh;
+}
+
+.UtilityModal {
+  width: min(900px, 100%);
   max-height: 90vh;
 }
 

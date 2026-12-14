@@ -55,6 +55,12 @@
       (click)="openApiModal()">
       Call API
     </button>
+    <button
+      type="button"
+      class="SecondaryButton"
+      (click)="openUtilitiesModal()">
+      SharePoint utilities
+    </button>
   </section>
 
   <div
@@ -136,150 +142,192 @@
       (clicked)="onClicked($event)"
       (rowStateChange)="onRowStateChange($event)">
     </app-table>
+    <br />
   </section>
 
-  <section
-    class="Panel UtilityPanel"
-    *ngIf="!isFormVisible">
-    <div class="PanelHeading">
-      <div>
-        <h2>SharePoint utilities</h2>
-        <p>Exercise site search, effective list permissions, folder and file operations, and folder list items.</p>
-      </div>
-      <button
-        type="button"
-        class="SecondaryButton"
-        (click)="checkListReadPermission()">
-        Check list read permission
-      </button>
-    </div>
-    <div class="UtilitySection">
-      <h3>Search this site</h3>
-      <div class="UtilityControls">
-        <input
-          name="siteSearchQuery"
-          [(ngModel)]="siteSearchQuery"
-          placeholder="Search query" />
+  <div
+    class="ModalOverlay"
+    *ngIf="utilityModalVisible"
+    (click)="closeUtilitiesModal()">
+    <section
+      class="UtilityModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="utilities-title"
+      (click)="$event.stopPropagation()">
+      <div class="PanelHeading">
+        <div>
+          <p class="Eyebrow">SharePoint tools</p>
+          <h2 id="utilities-title">SharePoint utilities</h2>
+          <p>Exercise site search, effective list permissions, folder and file operations, and folder list items.</p>
+        </div>
         <button
           type="button"
-          class="SecondaryButton"
-          (click)="searchSite()"
-          [disabled]="siteSearchLoading">
-          {{ siteSearchLoading ? 'Searching…' : 'Search' }}
+          class="IconButton"
+          aria-label="Close SharePoint utilities"
+          (click)="closeUtilitiesModal()">
+          ×
         </button>
       </div>
-      <pre *ngIf="siteSearchResults !== undefined">{{ siteSearchResults | json }}</pre>
-    </div>
-    <div class="UtilitySection">
-      <h3>Files and folders</h3>
-      <div class="UtilityControls">
-        <label>
-          Server-relative folder
-          <input
-            name="folderPath"
-            [(ngModel)]="folderPath"
-            placeholder="/sites/site/Shared Documents/folder" />
-        </label>
-        <label>
-          Optional subfolder
-          <input
-            name="folderSubfolder"
-            [(ngModel)]="folderSubfolder" />
-        </label>
-        <label>
-          Ensure path from segment
-          <input
-            name="folderStart"
-            type="number"
-            min="0"
-            [(ngModel)]="folderStart" />
-        </label>
+      <div class="PermissionCheck">
         <button
           type="button"
           class="SecondaryButton"
-          (click)="loadFolderRoot()">
-          Get list root
+          (click)="checkListReadPermission()"
+          [disabled]="permissionCheckPending">
+          {{ permissionCheckPending ? 'Checking…' : 'Check list read permission' }}
         </button>
-        <button
-          type="button"
-          class="SecondaryButton"
-          (click)="ensureFolderPath()"
-          [disabled]="folderLoading">
-          Ensure path
-        </button>
-        <button
-          type="button"
-          class="SecondaryButton"
-          (click)="loadFolderFiles()"
-          [disabled]="folderLoading">
-          Load files
-        </button>
+        <span
+          class="Notice PermissionResult"
+          [class.Success]="listReadPermission === true"
+          [class.Error]="listReadPermission === false"
+          role="status"
+          aria-live="polite"
+          *ngIf="permissionCheckPending || listReadPermission !== undefined">
+          {{ permissionCheckPending ? 'Checking…' : listReadPermission ? 'Read access granted' : 'Read access denied' }}
+        </span>
       </div>
-      <label class="UtilityText">
-        Common folder/file metadata (JSON)
-        <textarea
-          name="folderMetadata"
-          [(ngModel)]="folderMetadata"
-          rows="3"></textarea>
-      </label>
-      <label class="UtilityText">
-        Upload files with metadata
-        <input
-          type="file"
-          multiple
-          (change)="saveFolderFiles($any($event.target).files)" />
-      </label>
-      <div class="UtilityControls">
-        <label>
-          Move to server-relative path
-          <input
-            name="folderDestination"
-            [(ngModel)]="folderDestination" />
-        </label>
-        <button
-          type="button"
-          class="SecondaryButton"
-          (click)="moveFolder()"
-          [disabled]="folderLoading">
-          Move folder
-        </button>
+      <div class="UtilitySection">
+        <h3>Search this site</h3>
+        <div class="UtilityControls">
+          <label>
+            Search query
+            <input
+              name="siteSearchQuery"
+              [(ngModel)]="siteSearchQuery"
+              placeholder="Search query" />
+          </label>
+          <label>
+            Page size (optional)
+            <input
+              name="siteSearchPageSize"
+              type="number"
+              min="1"
+              step="1"
+              [(ngModel)]="siteSearchPageSize"
+              placeholder="Default: 1000" />
+          </label>
+          <button
+            type="button"
+            class="SecondaryButton"
+            (click)="searchSite()"
+            [disabled]="siteSearchLoading">
+            {{ siteSearchLoading ? 'Searching…' : 'Search' }}
+          </button>
+        </div>
+        <pre *ngIf="siteSearchResults !== undefined">{{ siteSearchResults | json }}</pre>
       </div>
-      <div class="UtilityControls">
-        <label>
-          New folder list item data (JSON)
+      <div class="UtilitySection">
+        <h3>Files and folders</h3>
+        <div class="UtilityControls">
+          <label>
+            Server-relative folder
+            <input
+              name="folderPath"
+              [(ngModel)]="folderPath"
+              placeholder="/sites/site/Shared Documents/folder" />
+          </label>
+          <label>
+            Optional subfolder
+            <input
+              name="folderSubfolder"
+              [(ngModel)]="folderSubfolder" />
+          </label>
+          <label>
+            Ensure path from segment
+            <input
+              name="folderStart"
+              type="number"
+              min="0"
+              [(ngModel)]="folderStart" />
+          </label>
+          <button
+            type="button"
+            class="SecondaryButton"
+            (click)="loadFolderRoot()">
+            Get list root
+          </button>
+          <button
+            type="button"
+            class="SecondaryButton"
+            (click)="ensureFolderPath()"
+            [disabled]="folderLoading">
+            Ensure path
+          </button>
+          <button
+            type="button"
+            class="SecondaryButton"
+            (click)="loadFolderFiles()"
+            [disabled]="folderLoading">
+            Load files
+          </button>
+        </div>
+        <label class="UtilityText">
+          Common folder/file metadata (JSON)
           <textarea
-            name="folderItemJson"
-            [(ngModel)]="folderItemJson"
+            name="folderMetadata"
+            [(ngModel)]="folderMetadata"
             rows="3"></textarea>
         </label>
-        <label>
-          Optional new item file name
+        <label class="UtilityText">
+          Upload files with metadata
           <input
-            name="folderItemName"
-            [(ngModel)]="folderItemName" />
+            type="file"
+            multiple
+            (change)="saveFolderFiles($any($event.target).files)" />
         </label>
-        <button
-          type="button"
-          class="SecondaryButton"
-          (click)="saveFolderItem()">
-          Save folder item
-        </button>
+        <div class="UtilityControls">
+          <label>
+            Move to server-relative path
+            <input
+              name="folderDestination"
+              [(ngModel)]="folderDestination" />
+          </label>
+          <button
+            type="button"
+            class="SecondaryButton"
+            (click)="moveFolder()"
+            [disabled]="folderLoading">
+            Move folder
+          </button>
+        </div>
+        <div class="UtilityControls">
+          <label>
+            New folder list item data (JSON)
+            <textarea
+              name="folderItemJson"
+              [(ngModel)]="folderItemJson"
+              rows="3"></textarea>
+          </label>
+          <label>
+            Optional new item file name
+            <input
+              name="folderItemName"
+              [(ngModel)]="folderItemName" />
+          </label>
+          <button
+            type="button"
+            class="SecondaryButton"
+            (click)="saveFolderItem()">
+            Save folder item
+          </button>
+        </div>
+        <p
+          class="Notice Error"
+          role="alert"
+          *ngIf="folderError">
+          {{ folderError }}
+        </p>
+        <p
+          class="Notice Success"
+          role="status"
+          *ngIf="folderStatus">
+          {{ folderStatus }}
+        </p>
+        <pre *ngIf="folderFiles.length">{{ folderFiles | json }}</pre>
       </div>
-      <p
-        class="Notice Error"
-        role="alert"
-        *ngIf="folderError">
-        {{ folderError }}
-      </p>
-      <p
-        class="Notice Success"
-        role="status"
-        *ngIf="folderStatus">
-        {{ folderStatus }}
-      </p>
-      <pre *ngIf="folderFiles.length">{{ folderFiles | json }}</pre>
-    </div>
-  </section>
+    </section>
+  </div>
 
   <section
     class="Panel Editor"
@@ -291,13 +339,31 @@
       </div>
     </div>
     <form (ngSubmit)="saveItem()">
-      <app-choice
-        *ngFor="let field of editableFields"
-        [form]="form"
-        [spec]="fields"
-        [field]="field.name"
-        [file]="field.definition.TypeAsString === 'Attachments' ? fileOptions : undefined">
-      </app-choice>
+      <ng-container *ngFor="let field of editableFields">
+        <app-choice
+          [form]="form"
+          [spec]="fields"
+          [field]="field.name"
+          [text]="field.name === 'Title' ? titleTextOptions : undefined"
+          [file]="field.definition.TypeAsString === 'Attachments' ? fileOptions : undefined"
+          (change)="onChoiceChange($event)"
+          (stateChange)="onChoiceStateChange($event)">
+        </app-choice>
+        <div
+          class="Notice TitleDiagnostics"
+          role="status"
+          aria-live="polite"
+          *ngIf="field.name === 'Title'">
+          <p><strong>Title value:</strong> {{ form['Title'] | json }}</p>
+          <p><strong>Last change event:</strong> {{ titleLastChange | json }}</p>
+          <p *ngIf="titleFieldState; let state">
+            <strong>Validity:</strong> valid={{ state.valid }}, invalid={{ state.invalid }},
+            dirty={{ state.dirty }}, touched={{ state.touched }}, pending={{ state.pending }}
+          </p>
+          <p *ngIf="titleFieldState"><strong>Errors:</strong> {{ titleFieldState.errors | json }}</p>
+          <p *ngIf="!titleFieldState">Waiting for Title field state…</p>
+        </div>
+      </ng-container>
       <div class="Actions">
         <button
           type="button"
@@ -340,12 +406,23 @@
         </button>
       </div>
       <pre>{{ selectedRow | json }}</pre>
+      <section class="History">
+        <h3>Title field</h3>
+        <app-choice
+          [form]="selectedRow"
+          [spec]="fields"
+          field="Title"
+          [disabled]="true"
+          [versions]="history">
+        </app-choice>
+      </section>
       <div class="Actions">
         <button
           type="button"
           class="SecondaryButton"
+          [disabled]="historyLoading"
           (click)="loadHistory()">
-          Load version history
+          {{ historyLoading ? 'Loading version history…' : 'Load version history' }}
         </button>
         <button
           type="button"
@@ -362,9 +439,22 @@
       </div>
       <section
         class="History"
-        *ngIf="history.length">
+        *ngIf="historyRequested">
         <h3>Version history</h3>
-        <pre>{{ history | json }}</pre>
+        <p
+          class="Notice"
+          role="status"
+          *ngIf="historyLoading">
+          Loading version history…
+        </p>
+        <p
+          class="Notice Error"
+          role="alert"
+          *ngIf="historyError">
+          {{ historyError }}
+        </p>
+        <pre *ngIf="!historyLoading && !historyError && history.length">{{ history | json }}</pre>
+        <p *ngIf="!historyLoading && !historyError && !history.length">No version history found.</p>
       </section>
     </section>
   </div>

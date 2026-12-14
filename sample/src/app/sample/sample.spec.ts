@@ -11,8 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SampleComponent } from "./sample";
 
 vi.hoisted(() => {
-  globalThis.fetch = async () =>
-    new Response(JSON.stringify({ environmentMappings: [] }), { status: 200 });
+  globalThis.fetch = async () => new Response(JSON.stringify({ environmentMappings: [] }), { status: 200 });
 });
 
 class TestChangeDetectorRef extends ChangeDetectorRef {
@@ -32,6 +31,107 @@ function createSample(): SampleComponent {
 afterEach(() => vi.restoreAllMocks());
 
 describe("SampleComponent", () => {
+  it("opens and closes the SharePoint utilities modal", () => {
+    const sample = createSample();
+
+    sample.openUtilitiesModal();
+    expect(sample.utilityModalVisible).toBe(true);
+
+    sample.closeUtilitiesModal();
+    expect(sample.utilityModalVisible).toBe(false);
+  });
+
+  it("opens item details when the ID cell is clicked", async () => {
+    const sample = createSample();
+    const row: SharepointChoiceRow = { Id: 12, Title: "Example" };
+    const idColumn = sample.columns.find(({ field }) => field === "Id");
+
+    expect(idColumn?.cellClicked).toBeDefined();
+    const opened = idColumn?.cellClicked?.(row, undefined);
+
+    expect(sample.selectedRow).toBe(row);
+    sample.closeDetails();
+    await expect(opened).resolves.toBe(false);
+  });
+
+  it("searches loaded list titles for Title suggestions and tracks field feedback", async () => {
+    const sample = createSample();
+    sample.tableData["List items"] = [
+      { Id: 1, Title: "Alpha Request" },
+      { Id: 2, Title: "Beta Request" },
+      { Id: 3, Title: "ALPHA Follow-up" },
+    ];
+
+    expect(sample.titleTextOptions.search?.(" alpha ")).toEqual([
+      { Id: 1, Title: "Alpha Request" },
+      { Id: 3, Title: "ALPHA Follow-up" },
+    ]);
+
+    sample.onChoiceChange({ field: "Title", value: "Alpha Request", target: document.createElement("input") });
+    const state = {
+      dirty: true,
+      pristine: false,
+      touched: true,
+      untouched: false,
+      valid: false,
+      invalid: true,
+      pending: false,
+      disabled: false,
+      errors: { required: true },
+    };
+    sample.onChoiceStateChange({ field: "Title", state });
+
+    expect(sample.titleLastChange).toBe("Alpha Request");
+    expect(sample.titleFieldState).toEqual(state);
+  });
+
+  it("renders loaded item history even when the Title value did not change", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SampleComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SampleComponent);
+    const sample = fixture.componentInstance;
+    vi.spyOn(sample, "ngOnInit").mockResolvedValue();
+    const versions = [
+      { Title: "Example", VersionLabel: "2.0", Created: "2026-12-15T10:00:00Z", Modified: "2026-12-15T10:00:00Z" },
+      { Title: "Example", VersionLabel: "1.0", Created: "2026-12-14T10:00:00Z", Modified: "2026-12-14T10:00:00Z" },
+    ];
+    const loadVersions = vi.spyOn(SharepointChoiceUtils.prototype, "version").mockResolvedValue(versions);
+    sample.fields = { Title: { TypeAsString: "Text", Title: "Title" } };
+    sample.selectedRow = { Id: 12, Title: "Example" };
+    fixture.detectChanges();
+
+    await sample.loadHistory();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const history = fixture.nativeElement.querySelector(".DetailsModal .History pre");
+    expect(loadVersions).toHaveBeenCalledWith(12, "List", sample.fields);
+    expect(sample.history).toEqual(versions);
+    expect(history?.textContent).toContain('"VersionLabel": "2.0"');
+    expect(history?.textContent).toContain('"VersionLabel": "1.0"');
+    fixture.destroy();
+  });
+
+  it("runs change detection when version history finishes loading", async () => {
+    const changeDetector = new TestChangeDetectorRef();
+    const sample = new SampleComponent(
+      new ElementRef({ getAttribute: () => null } as unknown as HTMLElement),
+      changeDetector,
+    );
+    sample.selectedRow = { Id: 12, Title: "Example" };
+    vi.spyOn(SharepointChoiceUtils.prototype, "version").mockResolvedValue([
+      { Title: "Example", VersionLabel: "1.0" },
+    ]);
+    const detectChanges = vi.spyOn(changeDetector, "detectChanges");
+
+    await sample.loadHistory();
+
+    expect(detectChanges).toHaveBeenCalled();
+    expect(sample.historyLoading).toBe(false);
+  });
+
   it("loads every SharePoint field type into the schema editor and inline table", async () => {
     const types: SharepointChoiceField["TypeAsString"][] = [
       "Boolean",
@@ -53,11 +153,12 @@ describe("SampleComponent", () => {
     ];
     const fields: SharepointChoiceList = {
       Title: { TypeAsString: "Text", Title: "Title" },
+      MetaInfo: { TypeAsString: "Text", Title: "MetaInfo" },
       ...Object.fromEntries(
-      types.map((type, index) => [
-        type === "Attachments" ? "Attachments" : `Field${index}`,
-        { TypeAsString: type, Title: `Field ${index}` },
-      ]),
+        types.map((type, index) => [
+          type === "Attachments" ? "Attachments" : `Field${index}`,
+          { TypeAsString: type, Title: `Field ${index}` },
+        ]),
       ),
     };
     vi.spyOn(SharepointChoiceUtils.prototype, "fields").mockResolvedValue(fields);
@@ -65,7 +166,9 @@ describe("SampleComponent", () => {
       userId: 7,
       perms: {},
     } satisfies SharepointChoicePermission);
-    vi.spyOn(SharepointChoiceUtils.prototype, "listItems").mockResolvedValue([{ Id: 1, Title: "Example" }]);
+    const listItems = vi
+      .spyOn(SharepointChoiceUtils.prototype, "listItems")
+      .mockResolvedValue([{ Id: 1, Title: "Example" }]);
     const sample = createSample();
 
     await sample.loadList();
@@ -76,6 +179,37 @@ describe("SampleComponent", () => {
       ...types.filter((type) => type !== "Attachments"),
     ]);
     expect(sample.columns.find((column) => column.field === "Field9")?.filter).toBe("text");
+    expect(sample.editableFields.some(({ name }) => name.toLowerCase() === "metainfo")).toBe(false);
+    expect(sample.columns.some(({ field }) => field?.toLowerCase() === "metainfo")).toBe(false);
+    expect(listItems.mock.calls[0]?.[1]?.select).not.toContain("MetaInfo");
+  });
+
+  it("loads list items without waiting for the permission lookup", async () => {
+    vi.spyOn(SharepointChoiceUtils.prototype, "fields").mockResolvedValue({
+      Title: { TypeAsString: "Text", Title: "Title" },
+    });
+    let resolvePermissions!: (permissions: SharepointChoicePermission) => void;
+    vi.spyOn(SharepointChoiceUtils.prototype, "permissions").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePermissions = resolve;
+        }),
+    );
+    const listItems = vi
+      .spyOn(SharepointChoiceUtils.prototype, "listItems")
+      .mockResolvedValue([{ Id: 1, Title: "Example" }]);
+    const sample = createSample();
+    const loadPromise = sample.loadList();
+
+    try {
+      await vi.waitFor(() => expect(listItems).toHaveBeenCalled());
+      await loadPromise;
+      expect(sample.loading).toBe(false);
+      expect(sample.tableData["List items"]).toEqual([{ Id: 1, Title: "Example" }]);
+    } finally {
+      resolvePermissions({ userId: 7, perms: {} });
+      await vi.waitFor(() => expect(sample.permissions.userId).toBe(7));
+    }
   });
 
   it("renders a field control for every supported type in the live sample editor", async () => {
@@ -117,6 +251,8 @@ describe("SampleComponent", () => {
     vi.spyOn(fixture.componentInstance, "ngOnInit").mockResolvedValue();
     fixture.detectChanges();
     await fixture.componentInstance.loadList();
+    expect(fixture.nativeElement.querySelector(".Loading")).toBeNull();
+    expect(fixture.nativeElement.querySelector("app-table")).not.toBeNull();
     expect(fixture.componentInstance.editableFields).toHaveLength(types.length + 1);
     fixture.componentInstance.startNewItem();
     fixture.detectChanges();
@@ -192,14 +328,24 @@ describe("SampleComponent", () => {
     expect(search).toHaveBeenCalledWith("title:sample");
     expect(sample.errorMessage).toBe("Search failed");
     expect(sample.siteSearchLoading).toBe(false);
+
+    sample.siteSearchPageSize = 0;
+    await sample.searchSite();
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(sample.errorMessage).toBe("Search page size must be a positive whole number.");
+
+    sample.siteSearchPageSize = 25;
+    await sample.searchSite();
+    expect(search).toHaveBeenLastCalledWith("title:sample", 25);
   });
 
   it("saves only dirty, valid inline rows without table-only metadata", async () => {
     const sample = createSample();
-    const row: SharepointChoiceRow = { Id: 3, Title: "Before" };
-    const listItems = vi.spyOn(SharepointChoiceUtils.prototype, "listItems")
+    const row: SharepointChoiceRow = { Id: 3, Title: "Before", Modified: new Date().toISOString() };
+    const listItems = vi
+      .spyOn(SharepointChoiceUtils.prototype, "listItems")
       .mockResolvedValueOnce([row])
-      .mockResolvedValueOnce([{ Id: 3, Title: "After" }]);
+      .mockResolvedValueOnce([{ Id: 3, Title: "After", Modified: new Date().toISOString() }]);
     vi.spyOn(SharepointChoiceUtils.prototype, "fields").mockResolvedValue({
       Title: { TypeAsString: "Text" },
     });
@@ -223,9 +369,24 @@ describe("SampleComponent", () => {
       fields: {},
     };
 
+    sample.onRowStateChange({
+      row,
+      tab: "List items",
+      field: "Title",
+      fieldState: row._editState.fields["Title"]!,
+      state: row._editState,
+    });
+    expect(sample.dirtyRowCount).toBe(1);
+    expect(sample.tableData["Recently modified"]).toContain(row);
+
     await sample.saveInlineChanges();
 
-    expect(save).toHaveBeenCalledWith({ Id: 3, Title: "After" }, { Id: 3, Title: "Before" }, "List");
+    expect(save).toHaveBeenCalledWith(
+      { Id: 3, Title: "After", Modified: row["Modified"] },
+      { Id: 3, Title: "Before", Modified: row["Modified"] },
+      "List",
+    );
+    expect(save).toHaveBeenCalledTimes(1);
     expect(listItems).toHaveBeenCalledTimes(2);
     expect(sample.dirtyRowCount).toBe(0);
     expect(sample.statusMessage).toBe("Saved 1 inline edit.");
@@ -289,12 +450,6 @@ describe("SampleComponent", () => {
       "/sites/demo/Shared",
       undefined,
     );
-    expect(saveFiles).toHaveBeenCalledWith(
-      "/sites/demo/Shared",
-      undefined,
-      undefined,
-      { results: [] },
-      {},
-    );
+    expect(saveFiles).toHaveBeenCalledWith("/sites/demo/Shared", undefined, undefined, { results: [] }, {});
   });
 });

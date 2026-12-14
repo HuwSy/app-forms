@@ -9,8 +9,11 @@ import {
 } from "sharepoint-choice";
 import type {
   SharepointChoiceAttachment,
+  SharepointChoiceChangeEvent,
   SharepointChoiceExportOptions,
   SharepointChoiceField,
+  SharepointChoiceFieldState,
+  SharepointChoiceFieldStateEvent,
   SharepointChoiceFileOptions,
   SharepointChoiceForm,
   SharepointChoiceList,
@@ -19,8 +22,10 @@ import type {
   SharepointChoiceRowChild,
   SharepointChoiceRowClickHandler,
   SharepointChoiceRowStateChangeEvent,
+  SharepointChoiceSearchResult,
   SharepointChoiceTabs,
   SharepointChoiceColumn,
+  SharepointChoiceTextOptions,
 } from "sharepoint-choice";
 import { PermissionKind } from "@pnp/sp/security";
 
@@ -46,7 +51,7 @@ export class SampleComponent implements OnInit {
   @Input() context = "";
 
   columns: SharepointChoiceColumn[] = [
-    { headerName: "ID", field: "Id", width: 80, filter: "number" },
+    { headerName: "ID", field: "Id", width: 80, filter: "number", cellClicked: (row) => this.openDetails(row) },
     {
       headerName: "Title",
       field: "Title",
@@ -68,6 +73,9 @@ export class SampleComponent implements OnInit {
     download: true,
     uploadonly: false,
   };
+  readonly titleTextOptions: SharepointChoiceTextOptions = {
+    search: (searchText) => this.searchCurrentTitles(searchText),
+  };
   readonly rowClicked: SharepointChoiceRowClickHandler = (row) => {
     this.statusMessage = `Selected item ${this.itemId(row) ?? "(unknown ID)"}.`;
     return true;
@@ -88,6 +96,7 @@ export class SampleComponent implements OnInit {
   dirtyRowCount = 0;
   allEditing = false;
   apiModalVisible = false;
+  utilityModalVisible = false;
   apiLoading = false;
   apiTenant = "";
   apiClientId = "";
@@ -103,9 +112,15 @@ export class SampleComponent implements OnInit {
   apiError: string | undefined;
   apiConfigMessage: string | undefined;
   history: SharepointChoiceForm[] = [];
+  historyLoading = false;
+  historyRequested = false;
+  historyError: string | undefined;
   siteSearchQuery = "";
+  siteSearchPageSize: number | null = null;
   siteSearchResults: unknown;
   siteSearchLoading = false;
+  permissionCheckPending = false;
+  listReadPermission: boolean | undefined;
   folderPath = "";
   folderSubfolder = "";
   folderStart = 2;
@@ -122,6 +137,8 @@ export class SampleComponent implements OnInit {
   permissions: SharepointChoicePermission = { userId: 0, perms: {} };
   selectedRow: SharepointChoiceRow | undefined;
   form: SharepointChoiceForm = {};
+  titleLastChange: unknown;
+  titleFieldState: SharepointChoiceFieldState | undefined;
   editableFields: SampleField[] = [];
   private originalForm: SharepointChoiceForm = {};
   private readonly originalRows = new WeakMap<SharepointChoiceRow, SharepointChoiceForm>();
@@ -149,12 +166,10 @@ export class SampleComponent implements OnInit {
     this.errorMessage = undefined;
     this.statusMessage = undefined;
     this.changeDetector.markForCheck();
+    void this.loadPermissions();
 
     try {
-      const [fields, permissions] = await Promise.all([
-        this.sharepoint.fields(this.listTitle),
-        this.sharepoint.permissions(),
-      ]);
+      const fields = await this.sharepoint.fields(this.listTitle);
 
       this.fields = fields;
       if (!fields["Attachments"]) {
@@ -166,11 +181,11 @@ export class SampleComponent implements OnInit {
           ([name, field]) =>
             field.TypeAsString !== undefined &&
             (name === "Attachments" || field.ReadOnlyField !== true) &&
+            name.toLowerCase() !== "metainfo" &&
             name !== "ID" &&
             name !== "Id",
         )
         .map(([name, definition]) => ({ name, definition }));
-      this.permissions = permissions;
       const select = ["Id", "Title", "Created", "Modified", ...this.columns.slice(4).map((column) => column.field!)];
       const rows = await this.sharepoint.listItems<SharepointChoiceRow>(this.listTitle, {
         select,
@@ -181,8 +196,7 @@ export class SampleComponent implements OnInit {
       const recentlyModified = rows.filter((row) => {
         const modified = row["Modified"];
         return (
-          (typeof modified === "string" || modified instanceof Date) &&
-          Date.parse(String(modified)) >= recentThreshold
+          (typeof modified === "string" || modified instanceof Date) && Date.parse(String(modified)) >= recentThreshold
         );
       });
       this.tableData = { "List items": rows, "Recently modified": recentlyModified };
@@ -192,7 +206,7 @@ export class SampleComponent implements OnInit {
       this.reportError(error);
     } finally {
       this.loading = false;
-      this.changeDetector.markForCheck();
+      this.changeDetector.detectChanges();
     }
   }
 
@@ -201,12 +215,36 @@ export class SampleComponent implements OnInit {
     this.search = title ? { Title: title } : {};
   }
 
+  searchCurrentTitles(searchText: string): SharepointChoiceSearchResult[] {
+    const query = searchText.trim().toLowerCase();
+    if (!query) return [];
+
+    const matches: SharepointChoiceSearchResult[] = [];
+    for (const row of this.tableData["List items"]) {
+      const title = row["Title"];
+      if (typeof title !== "string" || !title.toLowerCase().includes(query)) continue;
+
+      const id = this.itemId(row);
+      matches.push({ ...(id === undefined ? {} : { Id: id }), Title: title });
+      if (matches.length === 10) break;
+    }
+    return matches;
+  }
+
+  onChoiceChange(event: SharepointChoiceChangeEvent): void {
+    if (event.field === "Title") this.titleLastChange = event.value;
+  }
+
+  onChoiceStateChange(event: SharepointChoiceFieldStateEvent): void {
+    if (event.field === "Title") this.titleFieldState = event.state;
+  }
+
   onSelected(event: { data: SharepointChoiceRow[]; tab: string | undefined }): void {
     this.selectedCount = event.data.length;
   }
 
   onRowStateChange(_event: SharepointChoiceRowStateChangeEvent): void {
-    this.dirtyRowCount = Object.values(this.tableData).flat().filter((row) => row._editState?.dirty).length;
+    this.dirtyRowCount = this.dirtyRows().length;
   }
 
   onCleared(): void {
@@ -221,6 +259,8 @@ export class SampleComponent implements OnInit {
   startNewItem(): void {
     this.form = { Title: "", Attachments: { results: [] } };
     this.originalForm = {};
+    this.titleLastChange = undefined;
+    this.titleFieldState = undefined;
     this.isFormVisible = true;
     this.statusMessage = undefined;
   }
@@ -264,9 +304,7 @@ export class SampleComponent implements OnInit {
   }
 
   async saveInlineChanges(): Promise<void> {
-    const dirtyRows = Object.values(this.tableData)
-      .flat()
-      .filter((row) => row._editState?.dirty);
+    const dirtyRows = this.dirtyRows();
     if (dirtyRows.some((row) => !row._editState?.complete || !row._editState.valid)) {
       this.errorMessage = "Correct invalid inline edits before saving.";
       return;
@@ -298,6 +336,8 @@ export class SampleComponent implements OnInit {
     new Promise((resolve) => {
       this.selectedRow = row;
       this.history = [];
+      this.historyRequested = false;
+      this.historyError = undefined;
       this.modalResolve = resolve;
       this.changeDetector.detectChanges();
     });
@@ -307,18 +347,29 @@ export class SampleComponent implements OnInit {
     this.modalResolve = undefined;
     this.selectedRow = undefined;
     this.history = [];
+    this.historyRequested = false;
+    this.historyError = undefined;
     resolve?.(false);
     this.changeDetector.detectChanges();
   }
 
   async loadHistory(): Promise<void> {
     const id = this.selectedRow ? this.itemId(this.selectedRow) : undefined;
-    if (id === undefined) return;
+    if (id === undefined || this.historyLoading) return;
+    this.history = [];
+    this.historyRequested = true;
+    this.historyError = undefined;
+    this.historyLoading = true;
+    this.changeDetector.markForCheck();
     try {
       this.history = await this.sharepoint.version(id, this.listTitle, this.fields);
       this.errorMessage = undefined;
     } catch (error: unknown) {
+      this.historyError = error instanceof Error ? error.message : String(error);
       this.reportError(error);
+    } finally {
+      this.historyLoading = false;
+      this.changeDetector.detectChanges();
     }
   }
 
@@ -330,6 +381,14 @@ export class SampleComponent implements OnInit {
 
   closeApiModal(): void {
     this.apiModalVisible = false;
+  }
+
+  openUtilitiesModal(): void {
+    this.utilityModalVisible = true;
+  }
+
+  closeUtilitiesModal(): void {
+    this.utilityModalVisible = false;
   }
 
   async loadApiConfiguration(file: File | undefined): Promise<void> {
@@ -354,7 +413,7 @@ export class SampleComponent implements OnInit {
     this.apiError = undefined;
     this.apiResult = undefined;
     try {
-      const body = this.apiBody.trim() ? JSON.parse(this.apiBody) as unknown : undefined;
+      const body = this.apiBody.trim() ? (JSON.parse(this.apiBody) as unknown) : undefined;
       this.apiResult =
         this.apiMode === "mapped"
           ? await this.sharepoint.msalApi(
@@ -387,10 +446,21 @@ export class SampleComponent implements OnInit {
       this.errorMessage = "Enter a SharePoint search query.";
       return;
     }
+    if (
+      this.siteSearchPageSize !== null &&
+      (!Number.isSafeInteger(this.siteSearchPageSize) || this.siteSearchPageSize < 1)
+    ) {
+      this.errorMessage = "Search page size must be a positive whole number.";
+      return;
+    }
     this.siteSearchLoading = true;
     this.errorMessage = undefined;
     try {
-      this.siteSearchResults = await this.sharepoint.search(this.siteSearchQuery.trim());
+      const query = this.siteSearchQuery.trim();
+      this.siteSearchResults =
+        this.siteSearchPageSize === null
+          ? await this.sharepoint.search(query)
+          : await this.sharepoint.search(query, this.siteSearchPageSize);
     } catch (error: unknown) {
       this.reportError(error);
     } finally {
@@ -400,13 +470,28 @@ export class SampleComponent implements OnInit {
   }
 
   async checkListReadPermission(): Promise<void> {
+    this.permissionCheckPending = true;
+    this.listReadPermission = undefined;
+    this.errorMessage = undefined;
     try {
       const list = this.sharepoint.sp.web.lists.getByTitle(this.listTitle);
       const allowed = await this.sharepoint.hasPermission(list, [PermissionKind.ViewListItems]);
-      this.statusMessage = allowed ? "Current user can view list items." : "Current user cannot view list items.";
-      this.errorMessage = undefined;
+      this.listReadPermission = allowed;
     } catch (error: unknown) {
       this.reportError(error);
+    } finally {
+      this.permissionCheckPending = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  private async loadPermissions(): Promise<void> {
+    try {
+      this.permissions = await this.sharepoint.permissions();
+    } catch (error: unknown) {
+      this.reportError(error);
+    } finally {
+      this.changeDetector.detectChanges();
     }
   }
 
@@ -556,6 +641,7 @@ export class SampleComponent implements OnInit {
       if (
         !filter ||
         (definition.ReadOnlyField === true && type !== "Attachments") ||
+        name.toLowerCase() === "metainfo" ||
         fixedFields.has(name.toLowerCase()) ||
         name.startsWith("_")
       ) {
@@ -573,13 +659,15 @@ export class SampleComponent implements OnInit {
       ];
     });
 
-    const fixedColumns = this.columns.slice(0, 4).map((column) =>
-      column.field === "Title" &&
-      fields["Title"]?.ReadOnlyField !== true &&
-      fields["Title"]?.TypeAsString !== undefined
-        ? { ...column, spec: fields["Title"] }
-        : column,
-    );
+    const fixedColumns = this.columns
+      .slice(0, 4)
+      .map((column) =>
+        column.field === "Title" &&
+        fields["Title"]?.ReadOnlyField !== true &&
+        fields["Title"]?.TypeAsString !== undefined
+          ? { ...column, spec: fields["Title"] }
+          : column,
+      );
     return [...fixedColumns, ...dynamicColumns];
   }
 
@@ -590,6 +678,10 @@ export class SampleComponent implements OnInit {
 
   private formFromRow(row: SharepointChoiceRow): SharepointChoiceForm {
     return Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("_")));
+  }
+
+  private dirtyRows(): SharepointChoiceRow[] {
+    return [...new Set(Object.values(this.tableData).flat().filter((row) => row._editState?.dirty))];
   }
 
   private isRecord(value: unknown): value is Record<string, unknown> {
