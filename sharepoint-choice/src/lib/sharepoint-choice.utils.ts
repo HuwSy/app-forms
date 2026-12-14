@@ -14,6 +14,7 @@ import {
   PublicClientApplication,
   createNestablePublicClientApplication,
   type AuthenticationResult,
+  type IPublicClientApplication,
 } from "@azure/msal-browser";
 import { PermissionKind } from "@pnp/sp/security";
 import { ISearchQuery, ISort, SearchResults } from "@pnp/sp/search";
@@ -75,6 +76,14 @@ interface SharePointItemVersion extends SharepointChoiceForm {
   Created: string;
   Modified: string;
   ChangedFields?: SharePointVersionChange[];
+}
+
+export interface SharepointChoiceListItemsOptions {
+  filter?: string | string[];
+  select?: string[];
+  expand?: string[];
+  orderBy?: { field: string; ascending?: boolean };
+  pageSize?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -377,6 +386,7 @@ export function MapErrors(error: unknown, context?: string): string {
  * and list/folder/file persistence. Keep this facade intact until consumers are checked.
  */
 export class SharepointChoiceUtils {
+  private static readonly msalApplications = new Map<string, Promise<IPublicClientApplication>>();
   public readonly context: string;
   public sp: SPFI;
 
@@ -441,7 +451,8 @@ export class SharepointChoiceUtils {
 
   // Get the current user and permissions to a flat object for easier use in [disabled]="permission['']" etc.
   // NOTE: this will only detect direct assignments or users added to a mail enabled global security group.
-  // Any lookup failure returns an invalid user id and no permissions so consumers fail closed.
+  // User, group, and Security list entry lookup failures return no permissions so consumers fail closed.
+  // A missing optional Security list retains the permissions already found from SharePoint groups.
   public async permissions(): Promise<SharepointChoicePermission> {
     const pageContextWindow = window as SharePointChoiceWindow;
 
@@ -478,19 +489,35 @@ export class SharepointChoiceUtils {
 
     // ad and aad groups within sp groups dont always expose groups above
     // this depends on hidden, no crawl list with specific permissions assigned to the same list item title and created by SHAREPOINT\System Account
+    const securityList = this.sp.web.lists.getByTitle("Security");
+    let securityListInfo: Awaited<ReturnType<typeof securityList>>;
     try {
-      const securityList = await this.sp.web.lists.getByTitle("Security")();
-      if (securityList.Hidden && securityList.IsApplicationList) {
-        const securityEntries = await this.sp.web.lists.getByTitle("Security").items.select("Title").top(5000)();
+      securityListInfo = await securityList();
+    } catch (e) {
+      if (typeof e === "object" && e !== null && "status" in e && e.status === 404) return userPermissions;
+      console.error("SharepointChoiceUtils.permissions security list lookup error", e);
+      return { userId: 0, perms: {} };
+    }
+
+    if (
+      typeof securityListInfo === "object" &&
+      securityListInfo !== null &&
+      "Hidden" in securityListInfo &&
+      securityListInfo.Hidden === true &&
+      "IsApplicationList" in securityListInfo &&
+      securityListInfo.IsApplicationList === true
+    ) {
+      try {
+        const securityEntries = await securityList.items.select("Title").top(5000)();
         securityEntries.forEach((entry) => {
           userPermissions.perms[entry.Title] = true;
           if (entry.Title.startsWith(`${webTitle} `))
             userPermissions.perms[entry.Title.replace(`${webTitle} `, "")] = true;
         });
+      } catch (e) {
+        console.error("SharepointChoiceUtils.permissions security list lookup error", e);
+        return { userId: 0, perms: {} };
       }
-    } catch (e) {
-      console.error("SharepointChoiceUtils.permissions security list lookup error", e);
-      return { userId: 0, perms: {} };
     }
 
     return userPermissions;
@@ -700,7 +727,7 @@ export class SharepointChoiceUtils {
   }
 
   // load list item data and parse any data types appropriate for use in <sharepoint-choice ngModel=""> attributes
-  public async data(id: number, listTitle: string): Promise<SharepointChoiceForm> {
+  public async data(id: number, listTitle: string, suppressAlert = false): Promise<SharepointChoiceForm> {
     try {
       const response: unknown = await this.sp.web.lists.getByTitle(listTitle).items.getById(id)();
       if (!isRecord(response)) throw new TypeError(`SharePoint returned an invalid item for list ${listTitle}.`);
@@ -708,9 +735,35 @@ export class SharepointChoiceUtils {
       await this.cleanLoadKeys(itemData, listTitle, id);
       return itemData;
     } catch (e) {
-      alert(MapErrors(e, "Error loading:"));
+      if (!suppressAlert) alert(MapErrors(e, "Error loading:"));
       throw e;
     }
+  }
+
+  public async listItems<TItem = Record<string, unknown>>(
+    listTitle: string,
+    options: SharepointChoiceListItemsOptions = {},
+  ): Promise<TItem[]> {
+    const pageSize = options.pageSize ?? 5000;
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 5000)
+      throw new RangeError("SharePoint list item page size must be an integer between 1 and 5000.");
+
+    const filter = Array.isArray(options.filter)
+      ? options.filter
+          .map((condition) => condition.trim())
+          .filter(Boolean)
+          .join(" and ")
+      : options.filter?.trim();
+
+    let query = this.sp.web.lists.getByTitle(listTitle).items;
+    if (filter) query = query.filter(filter);
+    if (options.expand?.length) query = query.expand(...options.expand);
+    if (options.select?.length) query = query.select(...options.select);
+    if (options.orderBy) query = query.orderBy(options.orderBy.field, options.orderBy.ascending ?? true);
+
+    const results: TItem[] = [];
+    for await (const page of query.top(pageSize)) results.push(...page);
+    return results;
   }
 
   public async version(
@@ -848,6 +901,7 @@ export class SharepointChoiceUtils {
     jsonPostData: unknown = null,
     dataType: string = "json",
     environment: string = App.Release,
+    signal?: AbortSignal,
   ): Promise<TResponse | null> {
     // use mappings to determine the api to call
     const endpoint = serverRelativeEndPoint.replace(/^\//, "");
@@ -878,6 +932,8 @@ export class SharepointChoiceUtils {
       httpMethod,
       jsonPostData,
       dataType,
+      false,
+      signal,
     )) as TResponse | null;
   }
 
@@ -890,6 +946,8 @@ export class SharepointChoiceUtils {
     httpMethod?: string,
     jsonPostData?: unknown,
     dataType?: "json",
+    suppressAlert?: boolean,
+    signal?: AbortSignal,
   ): Promise<unknown | null>;
   public callApi(
     tenancyOnMicrosoft: string | undefined,
@@ -899,6 +957,8 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: "text",
+    suppressAlert?: boolean,
+    signal?: AbortSignal,
   ): Promise<string | null>;
   public callApi(
     tenancyOnMicrosoft: string | undefined,
@@ -908,6 +968,8 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: "buffer",
+    suppressAlert?: boolean,
+    signal?: AbortSignal,
   ): Promise<ArrayBuffer | null>;
   public callApi(
     tenancyOnMicrosoft: string | undefined,
@@ -917,6 +979,8 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: "none",
+    suppressAlert?: boolean,
+    signal?: AbortSignal,
   ): Promise<Response | null>;
   public callApi(
     tenancyOnMicrosoft: string | undefined,
@@ -926,6 +990,8 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: string,
+    suppressAlert?: boolean,
+    signal?: AbortSignal,
   ): Promise<unknown>;
   public async callApi(
     tenancyOnMicrosoft?: string,
@@ -935,7 +1001,10 @@ export class SharepointChoiceUtils {
     httpMethod?: string,
     jsonPostData?: unknown,
     dataType: string = "json",
+    suppressAlert = false,
+    signal?: AbortSignal,
   ): Promise<unknown> {
+    signal?.throwIfAborted();
     const office = (window as SharePointChoiceWindow).Office;
     const isNestedAppAuthSupported = !!office?.context?.requirements?.isSetSupported?.("NestedAppAuth", "1.1");
 
@@ -957,23 +1026,45 @@ export class SharepointChoiceUtils {
       },
     };
 
-    // init client
-    const msalApplication = isNestedAppAuthSupported
-      ? await createNestablePublicClientApplication(msalOptions)
-      : new PublicClientApplication(msalOptions);
+    const applicationKey = JSON.stringify({
+      clientId: msalOptions.auth.clientId,
+      authority: msalOptions.auth.authority,
+      redirectUri: msalOptions.auth.redirectUri,
+      isNestedAppAuthSupported,
+    });
+    let msalApplicationPromise = SharepointChoiceUtils.msalApplications.get(applicationKey);
+    if (!msalApplicationPromise) {
+      msalApplicationPromise = (async () => {
+        const application = isNestedAppAuthSupported
+          ? await createNestablePublicClientApplication(msalOptions)
+          : new PublicClientApplication(msalOptions);
+
+        if (!isNestedAppAuthSupported) {
+          await application.initialize();
+          // Completing any pending redirect flow clears stale temporary auth state.
+          try {
+            await application.handleRedirectPromise();
+          } catch (e) {
+            // await may have nothing to do
+            console.error("SharepointChoiceUtils.callApi handleRedirectPromise error", e);
+          }
+        }
+
+        return application;
+      })();
+      SharepointChoiceUtils.msalApplications.set(applicationKey, msalApplicationPromise);
+    }
+
+    let msalApplication: IPublicClientApplication;
+    try {
+      msalApplication = await msalApplicationPromise;
+    } catch (error) {
+      if (SharepointChoiceUtils.msalApplications.get(applicationKey) === msalApplicationPromise)
+        SharepointChoiceUtils.msalApplications.delete(applicationKey);
+      throw error;
+    }
 
     let tokenResponse: AuthenticationResult;
-
-    if (!isNestedAppAuthSupported) {
-      await msalApplication.initialize();
-      // Completing any pending redirect flow clears stale temporary auth state.
-      try {
-        await msalApplication.handleRedirectPromise();
-      } catch (e) {
-        // await may have nothing to do
-        console.error("SharepointChoiceUtils.callApi handleRedirectPromise error", e);
-      }
-    }
 
     // permission settings
     const tokenRequest = {
@@ -1006,11 +1097,11 @@ export class SharepointChoiceUtils {
           const staleKeys = this.getMsalInteractionKeys();
           // Intentionally aggressive recovery: remove stale interaction state before asking the user to retry.
           this.clearMsalInteractionState();
-          alert(MapErrors(inner, "Error logging in:"));
+          if (!suppressAlert) alert(MapErrors(inner, "Error logging in:"));
           throw `MSAL interaction_in_progress detected. Cleared stale keys (${staleKeys.length}${staleKeys.length > 0 ? `: ${staleKeys.join(", ")}` : ""})`;
         }
 
-        alert(MapErrors(inner, "Error logging in:"));
+        if (!suppressAlert) alert(MapErrors(inner, "Error logging in:"));
         throw `Exception acquiring token silently or via popup for tenant ${tenancyOnMicrosoft || App.Tenancy} with error ${inner}`;
       }
     }
@@ -1019,6 +1110,7 @@ export class SharepointChoiceUtils {
     if (!apiUrl) return null;
 
     // query api
+    signal?.throwIfAborted();
     let response: Response | undefined;
     try {
       response = await fetch(apiUrl, {
@@ -1028,6 +1120,7 @@ export class SharepointChoiceUtils {
           "Content-Type": dataType == "json" ? "application/json" : "",
         },
         body: jsonPostData ? (JSON.stringify(jsonPostData) ?? null) : null,
+        signal,
       });
 
       // return formatted data for 2xx, 4xx and 5xx will not return
@@ -1045,6 +1138,7 @@ export class SharepointChoiceUtils {
 
       return response;
     } catch (e) {
+      if (signal?.aborted) throw e;
       throw `Exception getting API data with status ${response?.status ?? "no response"} response ${e} and body ${response && typeof response.text === "function" ? await response.text().catch(() => "<unreadable body>") : (response?.body ?? "")}`;
     }
   }
@@ -1291,6 +1385,7 @@ export class SharepointChoiceUtils {
     formDataIncIdToUpdate: SharepointChoiceForm,
     uneditedDataToBuildPatch: SharepointChoiceForm,
     listTitle: string,
+    suppressAlert = false,
   ): Promise<number> {
     const saveData = JSON.parse(JSON.stringify(formDataIncIdToUpdate)) as SharepointChoiceForm;
     const initialItemId = saveData["Id"];
@@ -1304,7 +1399,7 @@ export class SharepointChoiceUtils {
 
     try {
       inlineImages = this.extractInlineImages(saveData);
-      if (inlineImages.oversizedCount) {
+      if (inlineImages.oversizedCount && !suppressAlert) {
         alert(
           `${inlineImages.oversizedCount === 1 ? "A pasted image was" : `${inlineImages.oversizedCount} pasted images were`} skipped because each image must be ${MAX_PASTED_IMAGE_SIZE_MB} MB or smaller.`,
         );
@@ -1316,11 +1411,12 @@ export class SharepointChoiceUtils {
       if (!itemId) {
         const createdItem = await this.sp.web.lists.getByTitle(listTitle).items.add(saveData);
         itemId = createdItem.Id;
+        formDataIncIdToUpdate["Id"] = itemId;
       } else if (this.hasData(saveData)) {
         await this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).update(saveData);
       }
     } catch (e) {
-      alert(MapErrors(e, "Error saving item:"));
+      if (!suppressAlert) alert(MapErrors(e, "Error saving item:"));
       throw e;
     }
 
@@ -1364,9 +1460,13 @@ export class SharepointChoiceUtils {
           attachment.Uploaded = true;
           delete attachment.Data;
           attachment.ServerRelativeUrl = (await addedAttachment.file()).ServerRelativeUrl;
+          attachment.TimeCreated = new Date();
+          delete attachment.UploadError;
         } catch (e) {
+          const reason = MapErrors(e);
+          attachment.UploadError = reason.length > 120 ? `${reason.substring(0, 117)}...` : reason;
           errors.push(
-            `Error adding attachment ${attachment.FileName} for item ${itemId} in list ${listTitle} with error ${MapErrors(e)}`,
+            `Error adding attachment ${attachment.FileName} for item ${itemId} in list ${listTitle} with error ${reason}`,
           );
         }
       }
@@ -1402,7 +1502,7 @@ export class SharepointChoiceUtils {
         if (itemId === undefined) throw new Error("Cannot save pasted image links without a saved list item.");
         await this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).update(imageFieldValues);
       } catch (e) {
-        alert(MapErrors(e, "Error saving pasted image links:"));
+        if (!suppressAlert) alert(MapErrors(e, "Error saving pasted image links:"));
         throw e;
       }
     }
@@ -1410,7 +1510,7 @@ export class SharepointChoiceUtils {
 
     if (errors.length > 0) {
       const errorMessages = errors.join("\n");
-      alert(`Error saving attachments:\n\n${errorMessages}`);
+      if (!suppressAlert) alert(`Error saving attachments:\n\n${errorMessages}`);
       throw errorMessages;
     }
 
@@ -1424,6 +1524,7 @@ export class SharepointChoiceUtils {
     listTitle: string,
     folderPath: string,
     additionalProps?: { leafName?: string; objectType?: 0 | 1 | 2 },
+    suppressAlert = false,
   ): Promise<{ id: number; folderPath: string }> {
     folderPath = this.normalizePath(folderPath);
 
@@ -1474,7 +1575,7 @@ export class SharepointChoiceUtils {
         formDataIncIdToUpdate["Id"] = itemId;
       } catch (e: unknown) {
         if (!(e instanceof Error ? e.message : String(e)).includes("already exists") || !additionalProps?.leafName) {
-          alert(MapErrors(e, "Error saving folder:"));
+          if (!suppressAlert) alert(MapErrors(e, "Error saving folder:"));
           throw e;
         }
 
@@ -1497,7 +1598,7 @@ export class SharepointChoiceUtils {
       console.error("SharepointChoiceUtils.saveFolderListItem missing item id", error);
       throw error;
     }
-    const itemId = await this.save(formDataIncIdToUpdate, uneditedDataToBuildPatch, listTitle);
+    const itemId = await this.save(formDataIncIdToUpdate, uneditedDataToBuildPatch, listTitle, suppressAlert);
     const savedItem = await this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).select("FileRef")();
 
     return {
@@ -1595,6 +1696,7 @@ export class SharepointChoiceUtils {
     requestUrl: { Url: string; Description: string } | undefined,
     attachments: { results: SharepointChoiceAttachment[] },
     metadata: SharepointChoiceForm | undefined,
+    suppressAlert = false,
   ): Promise<void> {
     path = this.normalizePath(path);
 
@@ -1668,14 +1770,17 @@ export class SharepointChoiceUtils {
             .getItem();
           await existingFileItem.update(file.ListItemAllFields);
         }
+        delete file.UploadError;
       } catch (e) {
-        errors.push(`Error saving file ${file.FileName} in folder ${path} with error ${MapErrors(e)}`);
+        const reason = MapErrors(e);
+        file.UploadError = reason.length > 120 ? `${reason.substring(0, 117)}...` : reason;
+        errors.push(`Error saving file ${file.FileName} in folder ${path} with error ${reason}`);
       }
     }
 
     if (errors.length > 0) {
       const errorMessages = errors.join("\n");
-      alert(`Error saving file:\n\n${errorMessages}`);
+      if (!suppressAlert) alert(`Error saving file:\n\n${errorMessages}`);
       throw errorMessages;
     }
   }

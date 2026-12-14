@@ -6,8 +6,10 @@ import {
   Output,
   ChangeDetectorRef,
   ChangeDetectionStrategy,
+  ElementRef,
   OnInit,
   OnDestroy,
+  ViewChild,
   isDevMode,
 } from "@angular/core";
 import { CommonModule } from "@angular/common";
@@ -29,6 +31,9 @@ import {
   SharepointChoiceRowClickHandler,
   SharepointChoiceHyperlinkRowHandler,
   SharepointChoiceChangeEvent,
+  SharepointChoiceFieldStateEvent,
+  SharepointChoiceRowEditState,
+  SharepointChoiceRowStateChangeEvent,
 } from "./sharepoint-choice.models";
 import { SharepointChoiceComponent } from "./sharepoint-choice.component";
 import { SharepointChoiceLogging } from "./sharepoint-choice.logging";
@@ -134,6 +139,12 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       if (this._allDataIn[tab]) {
         // add _tracking to each row for ngFor tracking and node cache
         this._allDataIn[tab].forEach((row, index) => {
+          if (row._editState?.dirty) {
+            if (!this._rowRefreshKeys.has(row)) this._rowRefreshKeys.set(row, ++this._rowRefreshCycle);
+          } else {
+            this.setRowEditState(row, undefined);
+            this._rowRefreshKeys.set(row, ++this._rowRefreshCycle);
+          }
           if (row["_tracking"]) return;
 
           if (row["Id"])
@@ -208,6 +219,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     const classes = [
       ...(column.sortable !== false ? ["pointer"] : []),
       ...(this.isReorderable(column) ? ["reorderable"] : []),
+      ...(this.isColumnPinned(column) ? ["pinned"] : []),
     ];
     const className = column.className ?? parent?.className;
     if (className) classes.push(className);
@@ -491,6 +503,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this.filter = this.normalizeFilter(this.getStorage(`Filter`));
     this.columnOrder = this.normalizeStringArrayMap(this.getStorage(`Order`), "columnOrder");
     this.hiddenColumns = this.normalizeStringArrayMap(this.getStorage(`Hide`), "hiddenColumns");
+    this.pinnedColumns = this.normalizeStringArrayMap(this.getStorage(`Pin`), "pinnedColumns");
     const storedTab: unknown = this.getStorage(`Tab`);
     if (storedTab == null || typeof storedTab === "string") this.selectedTab = storedTab ?? undefined;
     else {
@@ -516,6 +529,12 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   // Change this input after mutating row data in place so OnPush checks and caches are refreshed.
   @Input() set refreshKey(value: unknown) {
     this._refreshKey = value;
+    for (const rows of Object.values(this._allDataIn)) {
+      for (const row of rows ?? []) {
+        this.setRowEditState(row, undefined);
+        this._rowRefreshKeys.set(row, ++this._rowRefreshCycle);
+      }
+    }
     this._refreshCycle++;
     this.invalidateRows(true);
     this._nodeCache.clear();
@@ -550,9 +569,11 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     row: SharepointChoiceRow;
     target: HTMLElement | EventTarget | undefined;
   }>(); // (clicked)="onClicked($event)" onClicked(event: { row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined }) { ... }
+  @Output() rowStateChange = new EventEmitter<SharepointChoiceRowStateChangeEvent>();
   @Input() hyperlinkRow?: SharepointChoiceHyperlinkRowHandler; // [hyperlinkRow]="hyperlinkRow" hyperlinkRow = (rowData) => { return 'https://...'; } to ensure this. is from the app and not from app-table
   @Input() hyperlinkTarget: string = "_self"; // target for hyperlink rows
   @Input() export?: SharepointChoiceExportOptions; // [export]="export" declarative export options handled by app-table
+  @Input() share: boolean = false;
 
   // internal state
   set pageNumber(value: number) {
@@ -567,6 +588,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
   editColumns = false;
   excelIcon: string = ExcelIcon;
+  shareCopied = false;
 
   // stored sort/filter/hidden columns via getter/setter with storage and recall
   set sort(value: SharepointChoiceSort) {
@@ -614,10 +636,25 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   }
   private _hiddenColumns?: SharepointChoiceHide;
 
+  set pinnedColumns(value: SharepointChoiceHide) {
+    this._pinnedColumns = this.normalizeStringArrayMap(value, "pinnedColumns");
+    this.setStorage(`Pin`, this.pinnedColumns);
+    this.chRef.markForCheck();
+  }
+  get pinnedColumns(): SharepointChoiceHide {
+    return this._pinnedColumns || {};
+  }
+  private _pinnedColumns?: SharepointChoiceHide;
+
   private _dataLoadCycles: number = 0;
   private _refreshCycle: number = 0;
+  private _rowRefreshCycle: number = 0;
+  private _rowRefreshKeys = new WeakMap<SharepointChoiceRow, number>();
   private _debounceFilterSort?: ReturnType<typeof setTimeout>;
   private _resizeCleanup?: () => void;
+  private _shareFeedbackTimeout?: ReturnType<typeof setTimeout>;
+
+  @ViewChild("tableElement") private tableElement?: ElementRef<HTMLTableElement>;
 
   // Memoization cache for columns filtered/sorted rows
   private _colsCache: Map<string, SharepointChoiceColumn[]> = new Map();
@@ -642,6 +679,8 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     if (!this._columnOrder) this._columnOrder = this.normalizeStringArrayMap(this.getStorage(`Order`), "columnOrder");
     if (!this._hiddenColumns)
       this._hiddenColumns = this.normalizeStringArrayMap(this.getStorage(`Hide`), "hiddenColumns");
+    if (!this._pinnedColumns)
+      this._pinnedColumns = this.normalizeStringArrayMap(this.getStorage(`Pin`), "pinnedColumns");
     if (!this._selectedTab) {
       const tab: unknown = this.getStorage(`Tab`);
       if (tab == null || typeof tab === "string") this._selectedTab = tab ?? undefined;
@@ -659,11 +698,13 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       } catch (error) {
         console.log("SharepointChoiceTable.ngOnInit storage load error: Size", error);
       }
+    this.restoreSharedState();
     if (this.selectedTab) this.emitSelection();
   }
 
   public ngOnDestroy(): void {
     clearTimeout(this._debounceFilterSort);
+    clearTimeout(this._shareFeedbackTimeout);
     this._resizeCleanup?.();
   }
 
@@ -832,6 +873,22 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       return;
     }
     this.sortChange(col);
+    if (col.field && col.sortable !== false) {
+      const direction = this.sortContains(col.field, "asc")
+        ? "ascending"
+        : this.sortContains(col.field, "desc")
+          ? "descending"
+          : "unsorted";
+      this.accessibilityAnnouncement = `${this.niceName(col)} sorted ${direction}.`;
+    }
+  }
+
+  private accessibilityAnnouncement = "";
+
+  private headerKeydown(event: KeyboardEvent, col: SharepointChoiceColumn): void {
+    if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    this.headerClick(col);
   }
 
   // on multi select, not using ctrl key
@@ -949,6 +1006,9 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
     // Reassign to trigger setter
     this.filter = currentFilter;
+    const selectedTab = this.selectedTab;
+    const resultCount = selectedTab ? this.rows(selectedTab).length : 0;
+    this.accessibilityAnnouncement = `Filter updated for ${this.niceName(col)}. ${selectedTab ?? "The table"} has ${resultCount} ${resultCount === 1 ? "result" : "results"}.`;
   }
 
   private sortContains(field: string | undefined, direction: "asc" | "desc"): boolean {
@@ -985,6 +1045,47 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     col._filtervisible = !col._filtervisible;
     event.stopPropagation();
     this.chRef.markForCheck();
+  }
+
+  private toggleColumnPin(col: SharepointChoiceColumn, event: Event): void {
+    event.stopPropagation();
+    if (!col.field || col.children?.length || !this.selectedTab) return;
+
+    const pinned = { ...this.pinnedColumns };
+    const fields = pinned[this.selectedTab] || [];
+    pinned[this.selectedTab] = fields.includes(col.field)
+      ? fields.filter((field) => field !== col.field)
+      : [...fields, col.field];
+    this.pinnedColumns = pinned;
+  }
+
+  private isColumnPinned(col: SharepointChoiceColumn): boolean {
+    return !!col.field && !!this.selectedTab && (this.pinnedColumns[this.selectedTab]?.includes(col.field) ?? false);
+  }
+
+  private pinnedLeft(col: SharepointChoiceColumn, visibleColumns: SharepointChoiceColumn[]): number | null {
+    if (!this.isColumnPinned(col) || !col.field || !this.selectedTab) return null;
+
+    const table = this.tableElement?.nativeElement;
+    const selectionWidth =
+      table?.querySelector<HTMLTableCellElement>("thead th[data-selection-column]")?.offsetWidth ?? 0;
+    const leafColumns = visibleColumns.flatMap((column) =>
+      column.children?.length ? column.children : [column],
+    );
+    const fieldIndex = leafColumns.findIndex((column) => column.field === col.field);
+    if (fieldIndex < 0) return selectionWidth;
+    const pinnedFields = this.pinnedColumns[this.selectedTab] || [];
+
+    return (
+      selectionWidth +
+      leafColumns.slice(0, fieldIndex).reduce((left, column) => {
+        if (!column.field || !pinnedFields.includes(column.field)) return left;
+        const header = Array.from(
+          table?.querySelectorAll<HTMLTableCellElement>("thead th[data-column-field]") ?? [],
+        ).find((cell) => cell.dataset["columnField"] === column.field);
+        return left + (header?.offsetWidth || column.width || 35);
+      }, 0)
+    );
   }
 
   private resetFilters(resetColumnOrder: boolean = true): void {
@@ -1108,6 +1209,59 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       `${context.tab}.xlsx`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  private async shareTable(): Promise<void> {
+    this.shareCopied = false;
+    clearTimeout(this._shareFeedbackTimeout);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set(
+        "spc-table",
+        JSON.stringify({
+          prefix: this.prefix,
+          selectedTab: this.selectedTab ?? null,
+          sort: this.sort,
+          filter: this.filter,
+          columnOrder: this.columnOrder,
+          hiddenColumns: this.hiddenColumns,
+          pinnedColumns: this.pinnedColumns,
+          pageSize: this.pageSize,
+        }),
+      );
+      await navigator.clipboard.writeText(url.toString());
+      this.shareCopied = true;
+      this.chRef.markForCheck();
+      this._shareFeedbackTimeout = setTimeout(() => {
+        this.shareCopied = false;
+        this.chRef.markForCheck();
+      }, 2000);
+    } catch (error) {
+      this.errorHandler.handleError(error);
+    }
+  }
+
+  private restoreSharedState(): void {
+    const serialized = new URL(window.location.href).searchParams.get("spc-table");
+    if (!serialized) return;
+
+    try {
+      const state: unknown = JSON.parse(serialized);
+      if (!isRecord(state) || state["prefix"] !== this.prefix) return;
+
+      if (state["sort"] !== undefined) this.sort = this.normalizeSort(state["sort"]);
+      if (state["filter"] !== undefined) this.filter = this.normalizeFilter(state["filter"]);
+      if (state["columnOrder"] !== undefined)
+        this.columnOrder = this.normalizeStringArrayMap(state["columnOrder"], "columnOrder");
+      if (state["hiddenColumns"] !== undefined)
+        this.hiddenColumns = this.normalizeStringArrayMap(state["hiddenColumns"], "hiddenColumns");
+      if (state["pinnedColumns"] !== undefined)
+        this.pinnedColumns = this.normalizeStringArrayMap(state["pinnedColumns"], "pinnedColumns");
+      if (typeof state["selectedTab"] === "string") this.selectedTab = state["selectedTab"];
+      if (state["pageSize"] !== undefined) this.pageSize = this.normalizePageSize(state["pageSize"]);
+    } catch (error) {
+      this.errorHandler.handleError(error);
+    }
   }
 
   private columnToggle(col: SharepointChoiceColumn, tab: string): void {
@@ -1300,6 +1454,173 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     }
   }
 
+  private handleCellPaste(col: SharepointChoiceColumn, row: SharepointChoiceRow, event: ClipboardEvent): void {
+    if (!this.allEditing || !col.field || !col.spec) return;
+
+    const clipboardText = event.clipboardData?.getData("text/plain");
+    if (!clipboardText || !/[\t\r\n]/.test(clipboardText)) return;
+
+    const values = this.parsePastedCells(clipboardText);
+    if (values.length === 0) return;
+
+    const tab = this.selectedTab;
+    const cell = event.currentTarget;
+    const tableElement = cell instanceof HTMLElement ? cell.closest("table") : null;
+    if (!tab || !tableElement) return;
+
+    const visibleColumns = this.fields(tab).flatMap((column) =>
+      column.children?.length ? column.children : [column],
+    );
+    const startColumn = visibleColumns.findIndex((column) => column.field === col.field);
+    const visibleRows = this.currentPageRows(this.rows(tab));
+    const startRow = visibleRows.indexOf(row);
+    if (startColumn < 0 || startRow < 0) return;
+
+    const renderedRows = tableElement.querySelectorAll("tbody tr[role='row']");
+    for (let rowOffset = 0; rowOffset < values.length && startRow + rowOffset < visibleRows.length; rowOffset++) {
+      const pastedRow = values[rowOffset]!;
+      const cells = renderedRows[startRow + rowOffset]?.querySelectorAll<HTMLTableCellElement>("td[role='cell']");
+      if (!cells) continue;
+
+      for (let columnOffset = 0; columnOffset < pastedRow.length && startColumn + columnOffset < visibleColumns.length; columnOffset++) {
+        const targetColumn = visibleColumns[startColumn + columnOffset]!;
+        if (!targetColumn.field || !targetColumn.spec) continue;
+
+        const choice = cells[startColumn + columnOffset]?.querySelector("app-choice");
+        const control = choice?.querySelector<
+          HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+        >("input:not([type='hidden']):not([name$='_Search']):not([name$='_Validator']), select, textarea");
+        if (!control || control.disabled || ("readOnly" in control && control.readOnly)) continue;
+
+        const value = pastedRow[columnOffset]!;
+        if (control instanceof HTMLInputElement && control.type === "checkbox") {
+          control.checked = /^(true|1|yes)$/i.test(value.trim());
+          control.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (control instanceof HTMLSelectElement) {
+          if (control.multiple) {
+            const selectedValues = new Set(value.split(";").map((item) => item.trim()));
+            for (const option of Array.from(control.options)) option.selected = selectedValues.has(option.value);
+          } else {
+            if (!Array.from(control.options).some((option) => option.value === value)) continue;
+            control.value = value;
+          }
+          control.dispatchEvent(new Event("change", { bubbles: true }));
+        } else {
+          control.value = value;
+          control.dispatchEvent(new Event("input", { bubbles: true }));
+          control.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      }
+    }
+
+    event.preventDefault();
+  }
+
+  private parsePastedCells(text: string): string[][] {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let value = "";
+    let quoted = false;
+
+    for (let index = 0; index < text.length; index++) {
+      const character = text[index]!;
+      if (quoted) {
+        if (character === '"' && text[index + 1] === '"') {
+          value += '"';
+          index++;
+        } else if (character === '"') {
+          quoted = false;
+        } else {
+          value += character;
+        }
+      } else if (character === '"' && value.length === 0) {
+        quoted = true;
+      } else if (character === "\t") {
+        row.push(value);
+        value = "";
+      } else if (character === "\r" || character === "\n") {
+        row.push(value);
+        rows.push(row);
+        row = [];
+        value = "";
+        if (character === "\r" && text[index + 1] === "\n") index++;
+      } else {
+        value += character;
+      }
+    }
+
+    row.push(value);
+    rows.push(row);
+    if (text.endsWith("\n") || text.endsWith("\r")) {
+      const trailingRow = rows.at(-1);
+      if (trailingRow?.length === 1 && trailingRow[0] === "") rows.pop();
+    }
+    return rows;
+  }
+
+  private handleCellStateChange(
+    col: SharepointChoiceColumn,
+    row: SharepointChoiceRow,
+    event: SharepointChoiceFieldStateEvent,
+  ): void {
+    if (!col.field) return;
+
+    const field = col.field;
+    const tab = this.selectedTab;
+    const expectedFields = tab ? this.editableFields(tab) : [field];
+    const expectedFieldSet = new Set(expectedFields);
+    const fields = Object.fromEntries(
+      Object.entries(row._editState?.fields ?? {}).filter(([fieldName]) => expectedFieldSet.has(fieldName)),
+    );
+    fields[field] = event.state;
+    const states = Object.values(fields);
+    const complete = expectedFields.every((expectedField) => expectedField in fields);
+    const errors: Record<string, boolean> = {};
+    for (const [fieldName, state] of Object.entries(fields)) {
+      if (state.disabled) continue;
+      for (const error of Object.keys(state.errors)) errors[`${fieldName}.${error}`] = true;
+    }
+
+    const invalid = states.some((state) => state.invalid && !state.disabled);
+    const pending = states.some((state) => state.pending && !state.disabled);
+    const rowState: SharepointChoiceRowEditState = {
+      complete,
+      dirty: states.some((state) => state.dirty),
+      pristine: states.every((state) => state.pristine),
+      touched: states.some((state) => state.touched),
+      untouched: states.every((state) => state.untouched),
+      valid: complete && !invalid && !pending,
+      invalid,
+      pending,
+      disabled: states.length > 0 && states.every((state) => state.disabled),
+      errors,
+      fields,
+    };
+
+    this.setRowEditState(row, rowState);
+    this.rowStateChange.emit({ row, tab, field, fieldState: event.state, state: rowState });
+    this.chRef.markForCheck();
+  }
+
+  private editableFields(tab: string): string[] {
+    return this.fields(tab).flatMap((column) =>
+      column.children
+        ? column.children.filter((child) => child.field && child.spec).map((child) => child.field!)
+        : column.field && column.spec
+          ? [column.field]
+          : [],
+    );
+  }
+
+  private setRowEditState(row: SharepointChoiceRow, state: SharepointChoiceRowEditState | undefined): void {
+    Object.defineProperty(row, "_editState", {
+      configurable: true,
+      enumerable: false,
+      value: state,
+      writable: true,
+    });
+  }
+
   private beingObserved(col: SharepointChoiceColumn): boolean {
     return !!col.spec || !!col.cellClicked || this._isObserved;
   }
@@ -1324,7 +1645,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   }
 
   private sharepointChoiceRefreshKey(row: SharepointChoiceRow, field?: string): string {
-    return `${row["_tracking"] ?? ""}:${field ?? ""}:${this._refreshCycle}`;
+    return `${row["_tracking"] ?? ""}:${field ?? ""}:${this._rowRefreshKeys.get(row) ?? this._refreshCycle}`;
   }
 
   private sharepointChoiceForm(row: SharepointChoiceRow, field: string): SharepointChoiceForm {

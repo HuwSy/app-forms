@@ -1,31 +1,41 @@
 @let columns = !selectedTab ? [] : fields(selectedTab); @let currentRows = !selectedTab ? [] : rows(selectedTab); @let
 currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.length / pageSize);
 
-<ul class="Tabs">
+<ul class="Tabs" aria-label="Table views">
   @for (s of allTabs; track s) { @let count = (allData[s]?.length || 0);
   <li
-    (click)="tabChange(s)"
     [ngClass]="tabClasses(s)"
     [style.maxWidth]="'calc(100% / '+(allTabs.length + 1)+')'"
     [title]="s + ' (' + count + ' items)'"
     [hidden]="!showEmptyTabs && count == 0">
-    {{s}} @if (count > 0) {
-    <span class="count">({{count}})</span>
-    }
+    <button
+      type="button"
+      [attr.aria-pressed]="s === selectedTab"
+      aria-controls="table-results"
+      (click)="tabChange(s)">
+      {{s}} @if (count > 0) {
+      <span class="count">({{count}})</span>
+      }
+    </button>
   </li>
   } @if (!showEmptyTabs && allTabs.filter(t => (allData[t]?.length || 0) > 0).length == 0) {
   <li class="Active">No Results</li>
   } @if (allowHideColumns) {
   <li
     class="Edit"
-    (click)="editColumns = true"
     title="Settings">
-    ⚙
+    <button
+      type="button"
+      aria-label="Open table settings"
+      (click)="editColumns = true">⚙</button>
   </li>
-  } @if (showClearButton() || export) {
+  }
+</ul>
+@if (showClearButton() || export || share) {
   <div class="Actions">
     @if (showClearButton()) {
     <button
+      type="button"
       (click)="clearTable($event)"
       [disabled]="loading"
       title="Clear sorting and filters; external search and column layout are retained"
@@ -33,33 +43,51 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       &#9776;&#8693; Clear
     </button>
     } @if (export) {
-    <img
+    <button
+      type="button"
       (click)="exportTable(currentRows)"
-      src="{{excelIcon}}"
-      alt="Export to excel"
-      title="Export to excel"
-      height="32"
-      class="Export" />
+      title="Export to Excel"
+      class="Export">
+      <img src="{{excelIcon}}" alt="" height="32" />
+      <span class="sr-only">Export to Excel</span>
+    </button>
+    } @if (share) {
+    <button
+      type="button"
+      (click)="shareTable()"
+      title="Copy a link to this view"
+      class="Share">{{shareCopied ? 'Copied' : 'Share'}}</button>
     }
   </div>
-  }
-</ul>
+}
 <div
   class="table-wrapper"
+  id="table-results"
+  lang="en-GB"
   [style.maxHeight]="tableHeight">
-  <table class="table">
+  <table
+    #tableElement
+    class="table"
+    [attr.aria-busy]="loading"
+    [attr.aria-label]="selectedTab ? selectedTab + ' results' : 'Results'"
+    [attr.aria-rowcount]="currentRows.length ? currentRows.length + 3 : null">
     <thead>
       <tr>
         @if (allowSelection) {
         <th
+          scope="col"
           style="width: 30px"
+          data-selection-column
           rowspan="2">
           # @let col = {_filtervisible: false, field: '_selected'}; @let filter = filterContains(col.field);
-          <i
+          <button
+            type="button"
+            class="FilterToggle"
             (click)="filterToggle(col, $event)"
+            aria-label="Filter by selection"
+            [attr.aria-expanded]="!!col._filtervisible"
             [ngClass]="{'inuse': filter.equals || filter.greater || filter.less || filter.contains}"
-            >&#9776;</i
-          >
+            >&#9776;</button>
           @if (col._filtervisible) {
           <div class="options">
             <select
@@ -68,13 +96,14 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'equals', $event)"
               [ngModel]="filter.equals"
               [ngModelOptions]="{ standalone: true }"
-              title="Filter by selection">
+              title="Filter by selection"
+              aria-label="Filter by selection">
               <option value="">-- All --</option>
               <option [value]="true">True</option>
               <option [value]="false">False</option>
             </select>
             <div>
-              <button (click)="filterToggle(col, $event)">Close</button>
+              <button type="button" (click)="filterToggle(col, $event)">Close filter</button>
             </div>
           </div>
           }
@@ -82,11 +111,17 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         } @for (col of columns; track col.field || col.headerName || $index; let colIndex = $index) { @let filter =
         filterContains(col.field); @let name = niceName(col);
         <th
+          [attr.scope]="col.children?.length ? 'colgroup' : 'col'"
           [style.minWidth.px]="col.width"
+          [style.left.px]="pinnedLeft(col, columns)"
+          [attr.data-column-field]="col.field"
           [title]="col.headerTooltip || col.headerName || ''"
           [ngClass]="headerClasses(col)"
           [draggable]="isReorderable(col)"
           (click)="headerClick(col)"
+          [attr.tabindex]="col.sortable !== false ? 0 : null"
+          [attr.aria-sort]="sortContains(col.field, 'asc') ? 'ascending' : sortContains(col.field, 'desc') ? 'descending' : 'none'"
+          (keydown)="headerKeydown($event, col)"
           (dragstart)="dragStart($event, col)"
           (dragover)="dragOver($event, col)"
           (drop)="dragDrop($event, col)"
@@ -94,17 +129,25 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           [colSpan]="col.children?.length || 1"
           [rowSpan]="(col.children?.length || 1) == 1 ? 2 : 1">
           {{name}} @if (sortContains(col.field, 'desc')) {
-          <i>&uarr;</i>
+          <i aria-hidden="true">&uarr;</i>
           } @if (sortContains(col.field, 'asc')) {
-          <i>&darr;</i>
+          <i aria-hidden="true">&darr;</i>
           } @if (col.filter) {
-          <i
+          <button
+            type="button"
+            class="FilterToggle"
             (click)="filterToggle(col, $event)"
+            [attr.aria-label]="'Filter by ' + name"
+            [attr.aria-expanded]="!!col._filtervisible"
             [ngClass]="{'inuse': filter.equals || filter.greater || filter.less || filter.contains}"
-            >&#9776;</i
-          >
+            >&#9776;</button>
           @if (col._filtervisible) {
           <div class="options">
+            @if (!col.children?.length) {
+            <button
+              type="button"
+              (click)="toggleColumnPin(col, $event)">{{isColumnPinned(col) ? 'Unpin column' : 'Pin column'}}</button>
+            }
             @switch (col.filter) { @case ('select') {
             <select
               (mousedown)="false"
@@ -114,6 +157,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [ngModelOptions]="{ standalone: true }"
               multiple="multiple"
               title="Filter by {{name}}"
+              [attr.aria-label]="'Filter by ' + name"
               class="multilarge">
               <option
                 disabled
@@ -134,7 +178,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [name]="'ColFlt_'+colIndex"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              title="Filter by {{name}}">
+              title="Filter by {{name}}"
+              [attr.aria-label]="'Filter by ' + name">
               <option
                 disabled
                 selected
@@ -155,7 +200,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'equals', $event)"
               [ngModel]="filter.equals"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} equals" />
+              placeholder="Filter by {{name}} equals"
+              [attr.aria-label]="'Filter ' + name + ' equals'" />
             <br />
             From:<br />
             <input
@@ -165,7 +211,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from" />
+              placeholder="Filter by {{name}} from"
+              [attr.aria-label]="'Filter ' + name + ' from'" />
             <br />
             To:<br />
             <input
@@ -175,7 +222,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to" />
+              placeholder="Filter by {{name}} to"
+              [attr.aria-label]="'Filter ' + name + ' to'" />
             } @case ('date') { From:<br />
             <input
               type="date"
@@ -184,7 +232,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from" />
+              placeholder="Filter by {{name}} from"
+              [attr.aria-label]="'Filter ' + name + ' from'" />
             <br />
             To:<br />
             <input
@@ -194,7 +243,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to" />
+              placeholder="Filter by {{name}} to"
+              [attr.aria-label]="'Filter ' + name + ' to'" />
             } @default {
             <input
               type="text"
@@ -203,10 +253,11 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'contains', $event)"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} contains" />
+              placeholder="Filter by {{name}} contains"
+              [attr.aria-label]="'Filter ' + name + ' contains'" />
             } }
             <div>
-              <button (click)="filterToggle(col, $event)">Close</button>
+              <button type="button" (click)="filterToggle(col, $event)">Close filter</button>
             </div>
           </div>
           } }
@@ -222,27 +273,39 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         > 1) { @for (col of parent.children; track col.field || col.headerName || $index; let colIndex = $index) { @let
         filter = filterContains(col.field); @let name = niceName(col);
         <th
+          scope="col"
           [style.minWidth.px]="col.width"
+          [style.left.px]="pinnedLeft(col, columns)"
+          [attr.data-column-field]="col.field"
           [title]="col.headerTooltip || col.headerName || ''"
           [ngClass]="headerClasses(col, parent)"
           [draggable]="isReorderable(col)"
           (click)="headerClick(col)"
+          [attr.tabindex]="col.sortable !== false ? 0 : null"
+          [attr.aria-sort]="sortContains(col.field, 'asc') ? 'ascending' : sortContains(col.field, 'desc') ? 'descending' : 'none'"
+          (keydown)="headerKeydown($event, col)"
           (dragstart)="dragStart($event, col, parent)"
           (dragover)="dragOver($event, col, parent)"
           (drop)="dragDrop($event, col, parent)"
           (dragend)="dragEnd()">
           {{name}} @if (sortContains(col.field, 'desc')) {
-          <i>&uarr;</i>
+          <i aria-hidden="true">&uarr;</i>
           } @if (sortContains(col.field, 'asc')) {
-          <i>&darr;</i>
+          <i aria-hidden="true">&darr;</i>
           } @if (col.filter) {
-          <i
+          <button
+            type="button"
+            class="FilterToggle"
             (click)="filterToggle(col, $event)"
+            [attr.aria-label]="'Filter by ' + name"
+            [attr.aria-expanded]="!!col._filtervisible"
             [ngClass]="{'inuse': filter.equals || filter.greater || filter.less || filter.contains}"
-            >&#9776;</i
-          >
+            >&#9776;</button>
           @if (col._filtervisible) {
           <div class="options">
+            <button
+              type="button"
+              (click)="toggleColumnPin(col, $event)">{{isColumnPinned(col) ? 'Unpin column' : 'Pin column'}}</button>
             @switch (col.filter) { @case ('select') {
             <select
               (mousedown)="false"
@@ -252,6 +315,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [ngModelOptions]="{ standalone: true }"
               multiple="multiple"
               title="Filter by {{name}}"
+              [attr.aria-label]="'Filter by ' + name"
               class="multilarge">
               <option
                 disabled
@@ -272,7 +336,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               [name]="'ColFlt_'+colIndex"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              title="Filter by {{name}}">
+              title="Filter by {{name}}"
+              [attr.aria-label]="'Filter by ' + name">
               <option
                 disabled
                 selected
@@ -293,7 +358,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'equals', $event)"
               [ngModel]="filter.equals"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} equals" />
+              placeholder="Filter by {{name}} equals"
+              [attr.aria-label]="'Filter ' + name + ' equals'" />
             <br />
             From:<br />
             <input
@@ -303,7 +369,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from" />
+              placeholder="Filter by {{name}} from"
+              [attr.aria-label]="'Filter ' + name + ' from'" />
             <br />
             To:<br />
             <input
@@ -313,7 +380,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to" />
+              placeholder="Filter by {{name}} to"
+              [attr.aria-label]="'Filter ' + name + ' to'" />
             } @case ('date') { From:<br />
             <input
               type="date"
@@ -322,7 +390,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'greater', $event)"
               [ngModel]="filter.greater | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} from" />
+              placeholder="Filter by {{name}} from"
+              [attr.aria-label]="'Filter ' + name + ' from'" />
             <br />
             To:<br />
             <input
@@ -332,7 +401,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'less', $event)"
               [ngModel]="filter.less | date:'yyyy-MM-dd'"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} to" />
+              placeholder="Filter by {{name}} to"
+              [attr.aria-label]="'Filter ' + name + ' to'" />
             } @default {
             <input
               type="text"
@@ -341,7 +411,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
               (ngModelChange)="filterChange(col, 'contains', $event)"
               [ngModel]="filter.contains"
               [ngModelOptions]="{ standalone: true }"
-              placeholder="Filter by {{name}} contains" />
+              placeholder="Filter by {{name}} contains"
+              [attr.aria-label]="'Filter ' + name + ' contains'" />
             } }
             <div>
               <button (click)="filterToggle(col, $event)">Close</button>
@@ -376,21 +447,28 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       } @else { @for (row of currentPage; track trackRow($index, row); let rowIndex = $index) { @let hlRow =
       hyperlink(row);
       <tr
-        [ngClass]="{'selected': row._selected, 'loading': loading }"
+        [ngClass]="{'selected': row._selected, 'loading': loading, 'dirty': row._editState?.dirty }"
         role="row"
-        [attr.aria-rowindex]="rowIndex + 1"
-        [attr.aria-label]="'Row ' + (rowIndex + 1) + ' ' + row['_tracking'] + ' ' + (row['Title'] ?? '')">
+        [attr.aria-rowindex]="(pageNumber - 1) * pageSize + rowIndex + 3">
         @if (allowSelection) { @if (row._selected) {
         <td
-          class="pointer"
-          (click)="selectionChanged(row)">
-          ✔
+          class="pointer">
+          <button
+            type="button"
+            class="RowSelection"
+            aria-pressed="true"
+            [attr.aria-label]="'Deselect row ' + (row['Title'] ?? rowIndex + 1)"
+            (click)="selectionChanged(row)">✔</button>
         </td>
         } @else {
         <td
-          class="pointer fs20"
-          (click)="selectionChanged(row)">
-          ☐
+          class="pointer fs20">
+          <button
+            type="button"
+            class="RowSelection"
+            aria-pressed="false"
+            [attr.aria-label]="'Select row ' + (row['Title'] ?? rowIndex + 1)"
+            (click)="selectionChanged(row)">☐</button>
         </td>
         } } @for (col of columns; track col.field || col.headerName || $index; let colIndex = $index) { @if
         (col.children?.length || 1 > 1) { @for (child of col.children; track child.field || child.headerName || $index;
@@ -398,8 +476,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         hl = pointer ? undefined : hlRow; @let type = getCellType(child, value);
         <td
           [title]="value || ''"
+          [style.left.px]="pinnedLeft(child, columns)"
+          [attr.data-column-field]="child.field"
+          [class.pinned]="isColumnPinned(child)"
           [ngClass]="{'pointer': pointer, 'nowrap': child.nowrap, 'editable': child.spec && child.field, 'center': child.center || (type == 'date' && child.center !== false) || (type == 'number' && child.center !== false) || (type == 'boolean' && child.center !== false)}"
           (click)="handleCellClick(child, row, $event)"
+          (paste)="handleCellPaste(child, row, $event)"
           role="cell">
           @if (child.spec && child.field && (allEditing || row._editing == child.field)) {
           <app-choice
@@ -408,6 +490,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [spec]="sharepointChoiceSpec(child.spec, child.field)"
             [refreshKey]="sharepointChoiceRefreshKey(row, child.field)"
             (change)="handleCellClick(child, row, $event)"
+            (stateChange)="handleCellStateChange(child, row, $event)"
             (click)="$event.stopPropagation()">
           </app-choice>
           } @else { @switch (type) { @case ('renderer') {
@@ -442,8 +525,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         undefined : hlRow; @let type = getCellType(col, value);
         <td
           [title]="value || ''"
+          [style.left.px]="pinnedLeft(col, columns)"
+          [attr.data-column-field]="col.field"
+          [class.pinned]="isColumnPinned(col)"
           [ngClass]="{'pointer': pointer, 'nowrap': col.nowrap, 'editable': col.spec && col.field, 'center': col.center || (type == 'date' && col.center !== false) || (type == 'number' && col.center !== false) || (type == 'boolean' && col.center !== false)}"
           (click)="handleCellClick(col, row, $event)"
+          (paste)="handleCellPaste(col, row, $event)"
           role="cell">
           @if (col.spec && col.field && (allEditing || row._editing == col.field)) {
           <app-choice
@@ -452,6 +539,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [spec]="sharepointChoiceSpec(col.spec, col.field)"
             [refreshKey]="sharepointChoiceRefreshKey(row, col.field)"
             (change)="handleCellClick(col, row, $event)"
+            (stateChange)="handleCellStateChange(col, row, $event)"
             (click)="$event.stopPropagation()">
           </app-choice>
           } @else { @switch (type) { @case ('renderer') {
@@ -497,27 +585,43 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
     </tfoot>
   </table>
 </div>
-<div>
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="true" lang="en-GB">
+  @if (loading) {
+  Loading {{selectedTab || 'table'}} results.
+  } @else {
+  {{currentRows.length}} {{currentRows.length === 1 ? 'result' : 'results'}} for {{selectedTab || 'the table'}}. Page {{pageNumber}} of {{maxpage}}.
+  }
+  {{accessibilityAnnouncement}}
+</div>
+<div role="group" aria-label="Table pagination">
   <div style="float: right">
     <button
+      type="button"
       (click)="pageNumber = 1"
-      [disabled]="pageNumber <= 2">
+      [disabled]="pageNumber <= 2"
+      aria-label="First page">
       &lt;&lt;
     </button>
     <button
+      type="button"
       (click)="pageNumber = pageNumber - 1"
-      [disabled]="pageNumber <= 1">
+      [disabled]="pageNumber <= 1"
+      aria-label="Previous page">
       &lt;
     </button>
     Page {{pageNumber}} of {{maxpage}}
     <button
+      type="button"
       (click)="pageNumber = pageNumber + 1"
-      [disabled]="pageNumber >= maxpage">
+      [disabled]="pageNumber >= maxpage"
+      aria-label="Next page">
       &gt;
     </button>
     <button
+      type="button"
       (click)="pageNumber = maxpage"
-      [disabled]="pageNumber >= maxpage - 1">
+      [disabled]="pageNumber >= maxpage - 1"
+      aria-label="Last page">
       &gt;&gt;
     </button>
   </div>
@@ -527,7 +631,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
     style="float: right"
     name="PageSize"
     (change)="this.pageNumber = 1"
-    title="Select number of rows to display per page">
+    title="Select number of rows to display per page"
+    aria-label="Rows per page">
     <option [value]="10">10</option>
     <option [value]="25">25</option>
     <option [value]="50">50</option>
@@ -540,39 +645,40 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
 
 @if (editColumns) {
 <div class="Overlay">
-  <div class="Modal">
-    <h3>
+  <div class="Modal" role="dialog" aria-labelledby="table-settings-title" lang="en-GB">
+    <h3 id="table-settings-title">
       Table Settings
       <input
         class="Reset"
         type="button"
         value="Reset all filters, order and visibility"
         (click)="resetFilters()" />
-      <div
+      <button
+        type="button"
         class="Close"
-        (click)="editColumns = false">
-        X
-      </div>
+        aria-label="Close table settings"
+        (click)="editColumns = false">X</button>
     </h3>
     <h4>Configure which columns are visible in each tab</h4>
     <table class="table">
       <tr>
-        <th>Column</th>
-        <th [style.backgroundColor]="'#d5d5d5'">All Tabs</th>
+        <th scope="col">Column</th>
+        <th scope="col" [style.backgroundColor]="'#d5d5d5'">All Tabs</th>
         @for (t of allTabs; track t) {
-        <th [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : '#f7f7f7'">{{t}}</th>
+        <th scope="col" [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : '#f7f7f7'">{{t}}</th>
         }
       </tr>
       @for (heading of allCols; track heading.field || heading.headerName || $index; let colIndex = $index) { @if
       (heading.children) {
       <tr>
-        <td>{{niceName(heading)}}</td>
+        <th scope="row">{{niceName(heading)}}</th>
         <td>
           <input
             type="checkbox"
             [name]="'HideCol_'+colIndex+'_'+'all'"
             (click)="toggleChildren(heading, null, $event.target.checked)"
-            title="Toggle visibility for this group for all tabs" />
+            title="Toggle visibility for this group for all tabs"
+            [attr.aria-label]="'Toggle visibility of ' + niceName(heading) + ' for all tabs'" />
         </td>
         @for (t of allTabs; track t) {
         <td [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : null">
@@ -580,21 +686,23 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             type="checkbox"
             [name]="'HideCol_'+colIndex+'_'+t"
             (click)="toggleChildren(heading, t, $event.target.checked)"
-            title="Toggle visibility for this group for {{t}} tab" />
+            title="Toggle visibility for this group for {{t}} tab"
+            [attr.aria-label]="'Toggle visibility of ' + niceName(heading) + ' for ' + t" />
         </td>
         }
       </tr>
       @for (child of heading.children; track child.field || child.headerName || $index; let childIndex = $index) { @if
       (child.field) {
       <tr>
-        <td style="text-align: right">{{niceName(child)}}</td>
+        <th scope="row" style="text-align: right">{{niceName(child)}}</th>
         <td>
           <input
             type="checkbox"
             (click)="toggleRow(child, $event.target.checked)"
             [name]="'HideCol_'+colIndex+'_'+childIndex+'_'+'all'"
             [hidden]="typeof child.hide === 'function'"
-            title="Toggle visibility for all tabs" />
+            title="Toggle visibility for all tabs"
+            [attr.aria-label]="'Toggle visibility of ' + niceName(child) + ' for all tabs'" />
         </td>
         @for (t of allTabs; track t) {
         <td [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : null">
@@ -605,20 +713,22 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [ngModelOptions]="{ standalone: true }"
             [name]="'HideCol_'+colIndex+'_'+childIndex+'_'+t"
             [disabled]="typeof child.hide === 'function'"
-            title="Toggle visibility for {{t}} tab" />
+            title="Toggle visibility for {{t}} tab"
+            [attr.aria-label]="'Toggle visibility of ' + niceName(child) + ' for ' + t" />
         </td>
         }
       </tr>
       } } } @else if (heading.field) {
       <tr>
-        <td>{{niceName(heading)}}</td>
+        <th scope="row">{{niceName(heading)}}</th>
         <td>
           <input
             type="checkbox"
             (click)="toggleRow(heading, $event.target.checked)"
             [name]="'HideCol_'+colIndex+'_'+'all'"
             [hidden]="typeof heading.hide === 'function'"
-            title="Toggle visibility for all tabs" />
+            title="Toggle visibility for all tabs"
+            [attr.aria-label]="'Toggle visibility of ' + niceName(heading) + ' for all tabs'" />
         </td>
         @for (t of allTabs; track t) {
         <td [style.backgroundColor]="t == selectedTab ? '#e6e6e6' : null">
@@ -629,7 +739,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             [ngModelOptions]="{ standalone: true }"
             [name]="'HideCol_'+colIndex+'_'+t"
             [disabled]="typeof heading.hide === 'function'"
-            title="Toggle visibility for {{t}} tab" />
+            title="Toggle visibility for {{t}} tab"
+            [attr.aria-label]="'Toggle visibility of ' + niceName(heading) + ' for ' + t" />
         </td>
         }
       </tr>

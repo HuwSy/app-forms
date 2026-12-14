@@ -62,6 +62,23 @@ export interface SharepointChoiceChangeEvent {
   target: HTMLElement;
 }
 
+export interface SharepointChoiceFieldState extends SharepointChoiceRowChild {
+  dirty: boolean;
+  pristine: boolean;
+  touched: boolean;
+  untouched: boolean;
+  valid: boolean;
+  invalid: boolean;
+  pending: boolean;
+  disabled: boolean;
+  errors: Record<string, boolean>;
+}
+
+export interface SharepointChoiceFieldStateEvent {
+  field: string;
+  state: SharepointChoiceFieldState;
+}
+
 export const MAX_PASTED_IMAGE_SIZE_MB = 25;
 export const MAX_PASTED_IMAGE_SIZE_BYTES = MAX_PASTED_IMAGE_SIZE_MB * 1024 * 1024;
 
@@ -69,6 +86,7 @@ export interface SharepointChoiceAttachment {
   FileName: string;
   ServerRelativeUrl?: string;
   Uploaded?: boolean; // in-memory success marker for retry-safe attachment saves
+  UploadError?: string;
   Data?: ArrayBuffer;
   Length?: number;
   Checked?: boolean;
@@ -250,10 +268,33 @@ export interface SharepointChoiceTab {
 
 export type SharepointChoiceTabDefinition = string | SharepointChoiceTab;
 
+export interface SharepointChoiceRowEditState extends SharepointChoiceRowChild {
+  complete: boolean;
+  dirty: boolean;
+  pristine: boolean;
+  touched: boolean;
+  untouched: boolean;
+  valid: boolean;
+  invalid: boolean;
+  pending: boolean;
+  disabled: boolean;
+  errors: Record<string, boolean>;
+  fields: Record<string, SharepointChoiceFieldState>;
+}
+
+export interface SharepointChoiceRowStateChangeEvent {
+  row: SharepointChoiceRow;
+  tab: string | undefined;
+  field: string;
+  fieldState: SharepointChoiceFieldState;
+  state: SharepointChoiceRowEditState;
+}
+
 export interface SharepointChoiceRow {
   _tracking?: string; // unique key for tracking row changes
   _selected?: boolean; // row is selected
   _editing?: string; // fieldname being edited currently in app-choice
+  _editState?: SharepointChoiceRowEditState;
   [key: string]: SharepointChoiceRowValue;
 }
 
@@ -299,7 +340,16 @@ export interface SharepointChoiceExportOptions {
   autoWidth?: boolean;
 }
 
-export type SharepointChoiceRowValue = string | number | boolean | Date | SharepointChoiceRowChild | null | undefined;
+export type SharepointChoiceRowValue =
+  | string
+  | number
+  | boolean
+  | Date
+  | SharepointChoiceRowChild
+  | SharepointChoiceFieldState
+  | SharepointChoiceRowEditState
+  | null
+  | undefined;
 
 export type SharepointChoiceRowClickHandler = (
   row: SharepointChoiceRow,

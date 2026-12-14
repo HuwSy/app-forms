@@ -2,6 +2,10 @@ import {
   Component,
   OnInit,
   OnDestroy,
+  AfterViewInit,
+  HostListener,
+  ViewChildren,
+  QueryList,
   Input,
   ElementRef,
   ChangeDetectorRef,
@@ -21,7 +25,7 @@ import { Subject, Subscription } from "rxjs";
 import { debounceTime } from "rxjs/operators";
 import { SharepointChoiceUtils, MapErrors } from "./sharepoint-choice.utils";
 import { CommonModule } from "@angular/common";
-import { FormsModule } from "@angular/forms";
+import { FormsModule, NgModel } from "@angular/forms";
 import { SharepointChoiceLogging } from "./sharepoint-choice.logging";
 import {
   SharepointChoiceTextOptions,
@@ -32,6 +36,8 @@ import {
   SharepointChoiceField,
   SharepointChoiceSearchResult,
   SharepointChoiceChangeEvent,
+  SharepointChoiceFieldState,
+  SharepointChoiceFieldStateEvent,
   SharepointChoiceAttachment,
   LCID_TO_BCP47,
   CURRENCY_BY_REGION,
@@ -74,6 +80,8 @@ interface SharePointFileListItem {
     Name: string;
   };
 }
+
+let nextChoiceAccessibilityId = 0;
 
 type SharePointFileItemKey = [unknown, string, string, string | number];
 
@@ -197,7 +205,9 @@ function attachmentContentBuffer(content: ArrayBuffer | Uint8Array | string): Ar
     },
   ],
 })
-export class SharepointChoiceComponent implements OnInit, OnDestroy {
+export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestroy {
+  private readonly accessibilityId = `sharepoint-choice-${++nextChoiceAccessibilityId}`;
+
   private static readonly maxFileSizeBytes = 512 * 1024 * 1024;
   private static readonly maxExtractionDepth = 8;
 
@@ -214,6 +224,7 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
   // not using ngModel as it requires extra boilerplate such as ngModel=form['field'] spec=spec['field'] etc for each field
   @Input() set form(value: SharepointChoiceForm) {
     if (!isRecord(value)) throw new TypeError("The choice form must be an object.");
+    if (this._form !== value) this.resetEditState();
     this._form = value;
     this.invalidateAttachmentCache();
     this.initializeField();
@@ -232,6 +243,7 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
     this.initializeField();
     void this.lookupLabel();
     this.chRef.markForCheck();
+    this.scheduleEditState();
   }
   get spec(): SharepointChoiceList | undefined {
     return this._spec;
@@ -247,6 +259,7 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
     this.initializeField();
     void this.lookupLabel();
     this.chRef.markForCheck();
+    this.scheduleEditState();
   }
   get override(): SharepointChoiceField | undefined {
     return this._override;
@@ -255,8 +268,10 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
 
   @Input() set disabled(value: boolean) {
     // get disabled state from outside
+    if (this._disabled === value) return;
     this._disabled = value;
     this.chRef.markForCheck();
+    this.scheduleEditState();
   }
   get disabled(): boolean {
     return this._disabled;
@@ -273,11 +288,13 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
   private _versions?: SharepointChoiceForm[];
 
   @Input() set refreshKey(value: unknown) {
+    if (this._refreshKey !== value) this.resetEditState();
     this._refreshKey = value;
     this.invalidateAttachmentCache();
     this.initializeField(true);
     void this.lookupLabel();
     this.chRef.markForCheck();
+    this.scheduleEditState();
   }
   get refreshKey(): unknown {
     return this._refreshKey;
@@ -287,10 +304,12 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
   @Input() prefix: string = ""; // prefix name attributes for uniqness, usefull for nesting
 
   @Input() set field(value: string) {
+    if (this._field !== value) this.resetEditState();
     this._field = value;
     this.initializeField();
     void this.lookupLabel();
     this.chRef.markForCheck();
+    this.scheduleEditState();
   }
   get field(): string {
     return this._field;
@@ -299,11 +318,15 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
 
   // could also input hidden rather than elRef but that doesnt pick up non angular html hidden or parent hidden
   @Output() change = new EventEmitter<SharepointChoiceChangeEvent>(); // emit changes to parent through (change) binding
+  @Output() stateChange = new EventEmitter<SharepointChoiceFieldStateEvent>();
+
+  @ViewChildren(NgModel) private ngModels!: QueryList<NgModel>;
 
   @Input() set text(value: SharepointChoiceTextOptions | undefined) {
     this._text = value || {};
     this.initializeField();
     this.chRef.markForCheck();
+    this.scheduleEditState();
   }
   get text(): SharepointChoiceTextOptions {
     return this._text;
@@ -324,6 +347,7 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
     this.invalidateAttachmentCache();
     this.generatedSpecs.clear();
     this.chRef.markForCheck();
+    this.scheduleEditState();
   }
   get file(): SharepointChoiceFileOptions {
     return this._file;
@@ -402,6 +426,13 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
 
   // subscription to refresh bus
   private refreshSub?: Subscription;
+  private controlChangesSub?: Subscription;
+  private controlStateSub?: Subscription;
+  private editDirty = false;
+  private editTouched = false;
+  private viewInitialized = false;
+  private stateReportQueued = false;
+  private lastStateSignature?: string;
   // unique instance id for this component
   private static nextInstanceId = 1;
   private readonly instanceId = SharepointChoiceComponent.nextInstanceId++;
@@ -430,6 +461,22 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
     });
   }
 
+  public ngAfterViewInit(): void {
+    this.viewInitialized = true;
+    const subscribeControls = () => {
+      this.controlStateSub?.unsubscribe();
+      this.controlStateSub = new Subscription();
+      for (const control of this.ngModels) {
+        const statusChanges = control.statusChanges;
+        if (statusChanges) this.controlStateSub.add(statusChanges.subscribe(() => this.emitEditState()));
+      }
+      this.scheduleEditState();
+    };
+
+    this.controlChangesSub = this.ngModels.changes.subscribe(subscribeControls);
+    subscribeControls();
+  }
+
   public ngOnDestroy(): void {
     this.destroyed = true;
     this.textSearchRequestId++;
@@ -439,6 +486,102 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
     this.textKey?.complete();
     this.userKey?.complete();
     this.refreshSub?.unsubscribe();
+    this.controlChangesSub?.unsubscribe();
+    this.controlStateSub?.unsubscribe();
+  }
+
+  @HostListener("input", ["$event"])
+  private onFieldInput(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const control = target.closest("input, select, textarea, [contenteditable='true']");
+    if (!control || !this.elRef.nativeElement.contains(control)) return;
+
+    const name = control.getAttribute("name") ?? "";
+    if (/_Search$|_Filter$|_Cat$/.test(name)) return;
+    if (["Lookup", "LookupMulti", "User", "UserMulti"].includes(this.get("TypeAsString") ?? "")) return;
+
+    this.editDirty = true;
+    this.emitEditState();
+  }
+
+  @HostListener("focusout", ["$event"])
+  private onFieldFocusOut(event: FocusEvent): void {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const control = target.closest("input, select, textarea, [contenteditable='true']");
+    if (!control || !this.elRef.nativeElement.contains(control)) return;
+
+    this.editTouched = true;
+    this.emitEditState();
+  }
+
+  private resetEditState(): void {
+    this.editDirty = false;
+    this.editTouched = false;
+    this.lastStateSignature = undefined;
+    this.scheduleEditState();
+  }
+
+  private scheduleEditState(): void {
+    if (!this.viewInitialized || this.stateReportQueued || this.destroyed) return;
+    this.stateReportQueued = true;
+    queueMicrotask(() => {
+      this.stateReportQueued = false;
+      if (!this.destroyed) this.emitEditState();
+    });
+  }
+
+  private emitEditState(): void {
+    if (!this.viewInitialized || this.destroyed) return;
+
+    const errors: Record<string, boolean> = {};
+    let pending = false;
+    for (const control of this.ngModels ?? []) {
+      if (control.pending) pending = true;
+      for (const error of Object.keys(control.errors ?? {})) errors[error] = true;
+      if (control.invalid && !control.errors) errors["invalid"] = true;
+    }
+
+    const validityKeys: Array<keyof ValidityState> = [
+      "badInput",
+      "customError",
+      "patternMismatch",
+      "rangeOverflow",
+      "rangeUnderflow",
+      "stepMismatch",
+      "tooLong",
+      "tooShort",
+      "typeMismatch",
+      "valueMissing",
+    ];
+    const controls = this.elRef.nativeElement.querySelectorAll(
+      "input, select, textarea",
+    ) as NodeListOf<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>;
+    for (const control of controls) {
+      if (control.disabled) continue;
+      for (const key of validityKeys) {
+        if (control.validity[key]) errors[key] = true;
+      }
+    }
+
+    const stateErrors = Object.fromEntries(Object.keys(errors).sort().map((error) => [error, true]));
+    const invalid = Object.keys(stateErrors).length > 0;
+    const state: SharepointChoiceFieldState = {
+      dirty: this.editDirty,
+      pristine: !this.editDirty,
+      touched: this.editTouched,
+      untouched: !this.editTouched,
+      valid: !invalid && !pending,
+      invalid,
+      pending,
+      disabled: this.disabled,
+      errors: stateErrors,
+    };
+    const signature = JSON.stringify(state);
+    if (signature === this.lastStateSignature) return;
+    this.lastStateSignature = signature;
+    this.stateChange.emit({ field: this.field, state });
   }
 
   private initializeField(force: boolean = false): void {
@@ -736,6 +879,22 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
     return true;
   }
 
+  private get accessibilityLabelId(): string {
+    return `${this.accessibilityId}-label`;
+  }
+
+  private get accessibilityDescriptionId(): string {
+    return `${this.accessibilityId}-description`;
+  }
+
+  private get suggestionsId(): string {
+    return `${this.accessibilityId}-suggestions`;
+  }
+
+  private suggestionId(index: number): string {
+    return `${this.suggestionsId}-${index}`;
+  }
+
   private isEffectivelyHidden(): boolean {
     let currentElement: HTMLElement | null = this.elRef.nativeElement;
     while (currentElement) {
@@ -901,6 +1060,8 @@ export class SharepointChoiceComponent implements OnInit, OnDestroy {
 
   // any field changes trigger for relevant updates
   private changed(): void {
+    this.editDirty = true;
+    this.emitEditState();
     const fieldType = this.get("TypeAsString");
     this.invalidateAttachmentCache();
     const changedField =
