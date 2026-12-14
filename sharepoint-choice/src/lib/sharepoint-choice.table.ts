@@ -1657,6 +1657,9 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
           }
           control.dispatchEvent(new Event("input", { bubbles: true }));
           control.dispatchEvent(new Event("change", { bubbles: true }));
+          if (control.validity.badInput || control.validity.patternMismatch || control.validity.typeMismatch) {
+            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+          }
         }
       }
     }

@@ -488,6 +488,36 @@ describe("zoneless OnPush rendering", () => {
     expect(fixture.nativeElement.querySelector("tbody tr[role='row']")?.classList.contains("invalid")).toBe(true);
   });
 
+  it("marks a currency cell paste-invalid when pasted text cannot be parsed as a number", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = { Amount: 12.5 };
+    table.allEditing = true;
+    table.allData = { Records: [row] };
+    table.allCols = [{ field: "Amount", spec: { TypeAsString: "Currency" } }];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? "not a currency amount" : "") },
+    });
+
+    cell.dispatchEvent(event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row["Amount"]).toBeNull();
+    expect(row._editState).toMatchObject({
+      dirty: true,
+      invalid: true,
+      fields: { Amount: { dirty: true, touched: true, invalid: true, errors: { paste: true } } },
+    });
+    expect(cell.classList.contains("paste-invalid")).toBe(true);
+  });
+
   it("renders async choice suggestions after markForCheck without an extra detectChanges call", async () => {
     const fixture = await createFixture(SharepointChoiceComponentCtor);
     const component = componentForTests(fixture.componentInstance);
