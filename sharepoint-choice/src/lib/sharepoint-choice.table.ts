@@ -31,6 +31,7 @@ import {
   SharepointChoiceRowClickHandler,
   SharepointChoiceHyperlinkRowHandler,
   SharepointChoiceChangeEvent,
+  SharepointChoiceFieldState,
   SharepointChoiceFieldStateEvent,
   SharepointChoiceRowEditState,
   SharepointChoiceRowStateChangeEvent,
@@ -545,6 +546,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this._refreshKey = value;
     for (const rows of Object.values(this._allDataIn)) {
       for (const row of rows ?? []) {
+        if (row._editState?.dirty) continue;
         this.setRowEditState(row, undefined);
         this._rowRefreshKeys.set(row, ++this._rowRefreshCycle);
       }
@@ -668,6 +670,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   private _refreshCycle: number = 0;
   private _rowRefreshCycle: number = 0;
   private _rowRefreshKeys = new WeakMap<SharepointChoiceRow, number>();
+  private _pasteInvalidFields = new WeakMap<SharepointChoiceRow, Map<string, SharepointChoiceFieldState>>();
   private _debounceFilterSort?: ReturnType<typeof setTimeout>;
   private _resizeCleanup?: () => void;
   private _shareFeedbackTimeout?: ReturnType<typeof setTimeout>;
@@ -1517,6 +1520,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   ): void {
     const eventTarget = event.target instanceof Element ? event.target : undefined;
     const isChoice = eventTarget?.tagName == "APP-CHOICE";
+    if (isChoice && col.field) this.clearPasteInvalid(row, col.field);
     // if its editable and not editing already (spc onchange from app-choice will return the component tag)
     if (col.spec && col.field && !isChoice) {
       // show this app-choice for editing early to later get focus
@@ -1607,23 +1611,50 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
         const control = choice?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
           "input:not([type='hidden']):not([name$='_Search']):not([name$='_Validator']), select, textarea",
         );
-        if (!control || control.disabled || ("readOnly" in control && control.readOnly)) continue;
+        if (!control) {
+          this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+          continue;
+        }
+        if (control.disabled || ("readOnly" in control && control.readOnly)) continue;
+        if (!this.supportsSimplePaste(targetColumn)) {
+          this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+          continue;
+        }
 
         const value = pastedRow[columnOffset]!;
         if (control instanceof HTMLInputElement && control.type === "checkbox") {
-          control.checked = /^(true|1|yes)$/i.test(value.trim());
-          control.dispatchEvent(new Event("change", { bubbles: true }));
-        } else if (control instanceof HTMLSelectElement) {
-          if (control.multiple) {
-            const selectedValues = new Set(value.split(";").map((item) => item.trim()));
-            for (const option of Array.from(control.options)) option.selected = selectedValues.has(option.value);
-          } else {
-            if (!Array.from(control.options).some((option) => option.value === value)) continue;
-            control.value = value;
+          const normalized = value.trim().toLowerCase();
+          if (!["true", "1", "yes", "false", "0", "no"].includes(normalized)) {
+            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+            continue;
           }
+          control.checked = ["true", "1", "yes"].includes(normalized);
+          control.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (control instanceof HTMLInputElement && control.type === "radio") {
+          const matchingRadio = Array.from(choice?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []).find(
+            (radio) => radio.value === value,
+          );
+          if (!matchingRadio || matchingRadio.disabled) {
+            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+            continue;
+          }
+          matchingRadio.checked = true;
+          matchingRadio.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (control instanceof HTMLSelectElement) {
+          if (control.multiple || !Array.from(control.options).some((option) => option.value === value)) {
+            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+            continue;
+          }
+          control.value = value;
           control.dispatchEvent(new Event("change", { bubbles: true }));
         } else {
+          const previousValue = control.value;
           control.value = value;
+          if (control.value !== value) {
+            control.value = previousValue;
+            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+            continue;
+          }
           control.dispatchEvent(new Event("input", { bubbles: true }));
           control.dispatchEvent(new Event("change", { bubbles: true }));
         }
@@ -1631,6 +1662,73 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     }
 
     event.preventDefault();
+  }
+
+  private supportsSimplePaste(column: SharepointChoiceColumn): boolean {
+    switch (column.spec?.TypeAsString) {
+      case "Text":
+      case "Number":
+      case "Currency":
+      case "Integer":
+      case "DateTime":
+      case "Boolean":
+      case "Choice":
+        return true;
+      case "Note":
+        return column.spec.RichText !== true;
+      default:
+        return false;
+    }
+  }
+
+  private markPasteInvalid(col: SharepointChoiceColumn, row: SharepointChoiceRow): void {
+    if (!col.field) return;
+
+    const previousState = row._editState?.fields[col.field];
+    const state: SharepointChoiceFieldState = {
+      dirty: true,
+      pristine: false,
+      touched: true,
+      untouched: false,
+      valid: false,
+      invalid: true,
+      pending: false,
+      disabled: previousState?.disabled ?? false,
+      errors: { ...previousState?.errors, paste: true },
+    };
+    let invalidFields = this._pasteInvalidFields.get(row);
+    if (!invalidFields) {
+      invalidFields = new Map();
+      this._pasteInvalidFields.set(row, invalidFields);
+    }
+    invalidFields.set(col.field, state);
+    this.updateRowEditState(col, row, state);
+  }
+
+  private clearPasteInvalid(row: SharepointChoiceRow, field: string): void {
+    const invalidFields = this._pasteInvalidFields.get(row);
+    const invalidState = invalidFields?.get(field);
+    if (!invalidState) return;
+
+    this.forgetPasteInvalid(row, field);
+    const errors = { ...invalidState.errors };
+    delete errors["paste"];
+    const state: SharepointChoiceFieldState = {
+      ...invalidState,
+      errors,
+      invalid: Object.keys(errors).length > 0,
+      valid: Object.keys(errors).length === 0 && !invalidState.pending,
+    };
+    const column = this.fields(this.selectedTab ?? "")
+      .flatMap((candidate) => (candidate.children?.length ? candidate.children : [candidate]))
+      .find((candidate) => candidate.field === field);
+    if (column) this.updateRowEditState(column, row, state);
+  }
+
+  private forgetPasteInvalid(row: SharepointChoiceRow, field: string): void {
+    const invalidFields = this._pasteInvalidFields.get(row);
+    invalidFields?.delete(field);
+    if (invalidFields?.size === 0) this._pasteInvalidFields.delete(row);
   }
 
   private parsePastedCells(text: string): string[][] {
@@ -1681,7 +1779,16 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     event: SharepointChoiceFieldStateEvent,
   ): void {
     if (!col.field) return;
+    if (event.state.dirty) this.forgetPasteInvalid(row, col.field);
+    this.updateRowEditState(col, row, event.state);
+  }
 
+  private updateRowEditState(
+    col: SharepointChoiceColumn,
+    row: SharepointChoiceRow,
+    fieldState: SharepointChoiceFieldState,
+  ): void {
+    if (!col.field) return;
     const field = col.field;
     const tab = this.selectedTab;
     const expectedFields = tab ? this.editableFields(tab) : [field];
@@ -1689,7 +1796,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     const fields = Object.fromEntries(
       Object.entries(row._editState?.fields ?? {}).filter(([fieldName]) => expectedFieldSet.has(fieldName)),
     );
-    fields[field] = event.state;
+    fields[field] = this._pasteInvalidFields.get(row)?.get(field) ?? fieldState;
     const states = Object.values(fields);
     const complete = expectedFields.every((expectedField) => expectedField in fields);
     const errors: Record<string, boolean> = {};
@@ -1715,7 +1822,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     };
 
     this.setRowEditState(row, rowState);
-    this.rowStateChange.emit({ row, tab, field, fieldState: event.state, state: rowState });
+    this.rowStateChange.emit({ row, tab, field, fieldState, state: rowState });
     this.chRef.markForCheck();
   }
 
@@ -1740,6 +1847,10 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
   private beingObserved(col: SharepointChoiceColumn): boolean {
     return !!col.spec || !!col.cellClicked || this._isObserved;
+  }
+
+  private hasPasteError(row: SharepointChoiceRow, field?: string): boolean {
+    return !!field && !!row._editState?.fields[field]?.errors["paste"];
   }
 
   // calculate the row hyperlink only if there isnt editable, cell click, row click or clicked first
