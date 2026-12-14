@@ -98,13 +98,14 @@ From `sample`:
 
 ```bash
 npm install --include=peer --install-links
-npm run spc # optional
-npm run bundle
+npm start
 ```
 
 Notes:
 
-- `npm run spc` builds the local `sharepoint-choice` package first
+- `npm start` serves the sample in development mode and compiles the library directly from `sharepoint-choice/src`; edits in either project trigger a sample rebuild without repackaging or reinstalling the library
+- The sample depends on the local library source, so no library package build or `dist` output is needed to install or run the sample
+- `npm run bundle` also builds the sample against the local library source
 - the sample app uses Angular's `@angular/build:application` builder
 - with that builder, browser assets are emitted under the `browser` output directory by default
 - `npm start` runs the HTTPS development server on `https://localhost:443`
@@ -138,8 +139,8 @@ The root VS Code launch configuration **SharePoint hosted workbench (DEV)** star
 
 Before pressing F5:
 
-1. Install dependencies in `sharepoint-choice`, `sample` (`npm install --include=peer --install-links`), and `angular-wrapper`.
-2. Build the library and sample dependency from `sample` with `npm run spc`.
+1. Install dependencies in `sample` (`npm install --include=peer --install-links`) and `angular-wrapper`; install `sharepoint-choice` dependencies separately if building or testing the library package.
+2. No library build is needed for the sample; it compiles the local source directly.
 3. Generate and place the trusted localhost certificate files as described above.
 4. Ensure the `Angular Wrapper` app is available on the DEV site so the hosted workbench can add it.
 
