@@ -385,6 +385,42 @@ describe("zoneless OnPush rendering", () => {
     expect(row._editState?.dirty).toBe(true);
     expect(table.allData["Records"]?.filter((item) => item._editState?.dirty)).toContain(row);
     expect(fixture.nativeElement.querySelector("tbody tr[role='row']")?.classList.contains("dirty")).toBe(true);
+
+    table.refreshKey = 1;
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(row._editState?.dirty).toBe(true);
+  });
+
+  it("refreshes pristine rows without resetting dirty rows", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const dirtyRow: SharepointChoiceRow = { Title: "Before edit" };
+    const pristineRow: SharepointChoiceRow = { Title: "Before refresh" };
+    table.allEditing = true;
+    table.allData = { Records: [dirtyRow, pristineRow] };
+    table.allCols = [{ field: "Title", spec: { TypeAsString: "Text" } }];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const dirtyInput = fixture.nativeElement.querySelector(
+      "tbody tr[role='row']:first-child app-choice input",
+    ) as HTMLInputElement;
+    dirtyInput.value = "Local edit";
+    dirtyInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await fixture.whenStable();
+    expect(dirtyRow["Title"]).toBe("Local edit");
+
+    pristineRow["Title"] = "Server refresh";
+    table.refreshKey = 1;
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const inputs = fixture.nativeElement.querySelectorAll("tbody app-choice input") as NodeListOf<HTMLInputElement>;
+    expect(inputs[0]?.value).toBe("Local edit");
+    expect(inputs[1]?.value).toBe("Server refresh");
+    expect(dirtyRow._editState?.dirty).toBe(true);
   });
 
   it("pastes tab-delimited values across editable table cells and rows", async () => {
@@ -413,6 +449,43 @@ describe("zoneless OnPush rendering", () => {
 
     expect(firstRow).toMatchObject({ First: "New 1", Second: "New 2" });
     expect(secondRow).toMatchObject({ First: "New 3", Second: "New 4" });
+  });
+
+  it("marks unsupported pasted cells touched and invalid while continuing to paste simple cells", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = {
+      Tags: { results: ["A"] },
+      Title: "Original",
+    };
+    table.allEditing = true;
+    table.allData = { Records: [row] };
+    table.allCols = [
+      { field: "Tags", spec: { TypeAsString: "MultiChoice", Choices: ["A", "B"] } },
+      { field: "Title", spec: { TypeAsString: "Text" } },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? "B\tUpdated" : "") },
+    });
+
+    cell.dispatchEvent(event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row["Title"]).toBe("Updated");
+    expect(row._editState).toMatchObject({
+      dirty: true,
+      invalid: true,
+      fields: { Tags: { dirty: true, touched: true, invalid: true, errors: { paste: true } } },
+    });
+    expect(cell.classList.contains("paste-invalid")).toBe(true);
+    expect(fixture.nativeElement.querySelector("tbody tr[role='row']")?.classList.contains("invalid")).toBe(true);
   });
 
   it("renders async choice suggestions after markForCheck without an extra detectChanges call", async () => {
@@ -1841,11 +1914,11 @@ describe("SharepointChoiceUtils", () => {
     const attachmentAdd = vi
       .fn()
       .mockRejectedValueOnce(new Error("Synthetic attachment transfer failure"))
-      .mockResolvedValue({
-        file: async () => ({ ServerRelativeUrl: "/sites/test/Lists/Requests/Attachments/42/report.txt" }),
-      });
+      .mockResolvedValue(undefined);
+    const file = vi.fn(async () => ({ ServerRelativeUrl: "/sites/test/Lists/Requests/Attachments/42/report.txt" }));
+    const getByName = vi.fn(() => ({ file }));
     const update = vi.fn(async () => undefined);
-    const item = { update, attachmentFiles: { add: attachmentAdd } };
+    const item = { update, attachmentFiles: { add: attachmentAdd, getByName } };
     const getById = vi.fn(() => item);
     const getByTitle = vi.fn(() => ({ items: { getById } }));
     utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
@@ -1860,6 +1933,43 @@ describe("SharepointChoiceUtils", () => {
     expect(attachment.UploadError).toBeUndefined();
     expect(attachment.TimeCreated).toBeInstanceOf(Date);
     expect(attachment.ServerRelativeUrl).toContain("/Attachments/42/report.txt");
+    expect(attachmentAdd).toHaveBeenCalledTimes(2);
+    expect(getByName).toHaveBeenCalledOnce();
+  });
+
+  it("retries attachment URL retrieval without uploading the attachment twice", async () => {
+    const utils = createUtils();
+    const attachment: SharepointChoiceAttachment = {
+      FileName: "report.txt",
+      Data: new ArrayBuffer(1),
+    };
+    const attachmentAdd = vi.fn(async () => undefined);
+    const file = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Synthetic attachment URL failure"))
+      .mockResolvedValue({ ServerRelativeUrl: "/sites/test/Lists/Requests/Attachments/42/report.txt" });
+    const getByName = vi.fn(() => ({ file }));
+    const getByTitle = vi.fn(() => ({
+      items: {
+        getById: vi.fn(() => ({ update: vi.fn(), attachmentFiles: { add: attachmentAdd, getByName } })),
+      },
+    }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+    vi.stubGlobal("alert", vi.fn());
+    const form: SharepointChoiceForm = { Id: 42, Attachments: { results: [attachment] } };
+
+    await expect(utils.save(form, {}, "Requests")).rejects.toContain("Synthetic attachment URL failure");
+    expect(attachment.Uploaded).toBe(true);
+    expect(attachment.Data).toBeUndefined();
+    expect(attachment.ServerRelativeUrl).toBeUndefined();
+
+    await utils.save(form, {}, "Requests");
+
+    expect(attachmentAdd).toHaveBeenCalledOnce();
+    expect(getByName).toHaveBeenCalledTimes(2);
+    expect(attachment.UploadError).toBeUndefined();
+    expect(attachment.ServerRelativeUrl).toBe("/sites/test/Lists/Requests/Attachments/42/report.txt");
+    expect(attachment.TimeCreated).toBeInstanceOf(Date);
   });
 
   it("skips unchanged file metadata updates but still saves changed metadata", async () => {
