@@ -19,7 +19,9 @@ import {
   SharepointChoiceTabs,
   SharepointChoiceList,
   SharepointChoiceAttachment,
+  SharepointChoiceFieldStateEvent,
   MAX_PASTED_IMAGE_SIZE_BYTES,
+  SharepointChoiceRowStateChangeEvent,
 } from "./sharepoint-choice.models";
 import type { SharepointChoiceComponent as SharepointChoiceComponentType } from "./sharepoint-choice.component";
 import type { SharepointChoiceTable as SharepointChoiceTableType } from "./sharepoint-choice.table";
@@ -76,6 +78,8 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
   currentPageRows(rows: SharepointChoiceRow[]): SharepointChoiceRow[];
   filterChange(column: SharepointChoiceColumn, operation: string, value: Array<string> | Date | string | number | null): void;
   headerClick(column: SharepointChoiceColumn): void;
+  toggleColumnPin(column: SharepointChoiceColumn, event: Event): void;
+  isColumnPinned(column: SharepointChoiceColumn): boolean;
   columnToggle(column: SharepointChoiceColumn, tab: string): void;
   clearTable(event?: Event): void;
   filterDistinct(field?: string, split?: boolean): unknown[];
@@ -89,6 +93,7 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
   ): string;
   startResize(event: MouseEvent, column: SharepointChoiceColumn): void;
   exportTable(rows: SharepointChoiceRow[]): Promise<void>;
+  shareTable(): Promise<void>;
   fieldValue(row: SharepointChoiceRow, field?: string): unknown;
 };
 
@@ -280,6 +285,132 @@ describe("rich text clipboard images", () => {
 });
 
 describe("zoneless OnPush rendering", () => {
+  it("emits field dirty, touched, and validity state as users edit", async () => {
+    const fixture = await createFixture(SharepointChoiceComponentCtor);
+    const component = componentForTests(fixture.componentInstance);
+    const states: Array<SharepointChoiceFieldStateEvent["state"]> = [];
+    component.field = "Contact";
+    component.spec = { Contact: { TypeAsString: "Text", Required: true } };
+    component.form = { Contact: "Ada" };
+    component.stateChange.subscribe((event) => states.push(event.state));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const input = fixture.nativeElement.querySelector(".Text input") as HTMLInputElement;
+    const labelId = input.getAttribute("aria-labelledby");
+    expect(fixture.nativeElement.querySelector(".choice")?.getAttribute("role")).toBe("group");
+    expect(fixture.nativeElement.querySelector(`#${labelId}`)?.textContent).toContain("Contact");
+    expect(fixture.nativeElement.querySelector(".choice")?.getAttribute("lang")).toBe("en-GB");
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+
+    expect(component.form["Contact"]).toBe("");
+    expect(states.at(-1)).toMatchObject({ dirty: true, pristine: false, valid: false, invalid: true });
+
+    input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    expect(states.at(-1)).toMatchObject({ touched: true, untouched: false });
+  });
+
+  it("announces table results and exposes keyboard sorting state", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = { Records: [{ Title: "Alpha" }] };
+    table.allCols = [{ field: "Title", headerName: "Title" }];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+
+    const tab = fixture.nativeElement.querySelector('.Tabs button[aria-controls="table-results"]') as HTMLButtonElement;
+    expect(tab.getAttribute("aria-pressed")).toBe("true");
+    expect(fixture.nativeElement.querySelector("table")?.getAttribute("aria-label")).toBe("Records results");
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain("1 result");
+
+    const heading = fixture.nativeElement.querySelector('th[data-column-field="Title"]') as HTMLTableCellElement;
+    expect(heading.getAttribute("aria-sort")).toBe("none");
+    heading.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    fixture.detectChanges();
+
+    expect(heading.getAttribute("aria-sort")).toBe("ascending");
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain("Title sorted ascending");
+  });
+
+  it("stores and emits aggregated edit state for an edited table row", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = { Title: "Existing", Status: "Ready" };
+    const rowStateChanges: Array<SharepointChoiceRowStateChangeEvent> = [];
+    table.prefix = "row-edit-state";
+    table.allData = { Records: [row] };
+    table.allCols = [
+      { field: "Title", spec: { TypeAsString: "Text", Required: true } },
+      { field: "Status", spec: { TypeAsString: "Text", Required: true } },
+    ];
+    table.selectedTab = "Records";
+    table.rowStateChange.subscribe((event) => rowStateChanges.push(event));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector("tbody td[role='cell']") as HTMLTableCellElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const input = fixture.nativeElement.querySelector(".Text input") as HTMLInputElement;
+    input.value = "";
+    expect(input.required).toBe(true);
+    expect(input.validity.valid).toBe(false);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await fixture.whenStable();
+    expect(row["Title"]).toBe("");
+
+    expect(row._editState).toMatchObject({
+      complete: false,
+      dirty: true,
+      invalid: true,
+      fields: { Title: { dirty: true, invalid: true } },
+    });
+    expect(Object.keys(row)).not.toContain("_editState");
+    expect(rowStateChanges.at(-1)).toMatchObject({
+      row,
+      tab: "Records",
+      field: "Title",
+      fieldState: { dirty: true, invalid: true },
+      state: { complete: false, dirty: true, invalid: true },
+    });
+
+    table.allData = { Records: [row] };
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row._editState?.dirty).toBe(true);
+    expect(table.allData["Records"]?.filter((item) => item._editState?.dirty)).toContain(row);
+    expect(fixture.nativeElement.querySelector("tbody tr[role='row']")?.classList.contains("dirty")).toBe(true);
+  });
+
+  it("pastes tab-delimited values across editable table cells and rows", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const firstRow: SharepointChoiceRow = { First: "Old 1", Second: "Old 2" };
+    const secondRow: SharepointChoiceRow = { First: "Old 3", Second: "Old 4" };
+    table.allEditing = true;
+    table.allData = { Records: [firstRow, secondRow] };
+    table.allCols = [
+      { field: "First", spec: { TypeAsString: "Text" } },
+      { field: "Second", spec: { TypeAsString: "Text" } },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? "New 1\tNew 2\r\nNew 3\tNew 4\r\n" : "") },
+    });
+
+    expect(cell.dispatchEvent(event)).toBe(false);
+    await fixture.whenStable();
+
+    expect(firstRow).toMatchObject({ First: "New 1", Second: "New 2" });
+    expect(secondRow).toMatchObject({ First: "New 3", Second: "New 4" });
+  });
+
   it("renders async choice suggestions after markForCheck without an extra detectChanges call", async () => {
     const fixture = await createFixture(SharepointChoiceComponentCtor);
     const component = componentForTests(fixture.componentInstance);
@@ -524,6 +655,61 @@ describe("SharepointChoiceLogging", () => {
 });
 
 describe("SharepointChoiceTable", () => {
+  it("copies and restores a share URL while preserving existing query and hash values", async () => {
+    const previousUrl = window.location.href;
+    window.history.replaceState(null, "", "/records?existing=value#section");
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    try {
+      const table = createTable();
+      table.prefix = "share-link";
+      table.allTabs = ["Records", "Archive"];
+      table.selectedTab = "Archive";
+      table.sort = { Archive: [{ field: "Name", direction: "desc" }] };
+      table.filter = { Archive: { Name: { contains: "report" } } };
+      table.columnOrder = { Archive: ["Name", "Status"] };
+      table.hiddenColumns = { Archive: ["Status"] };
+      table.pinnedColumns = { Archive: ["Name"] };
+      table.pageSize = 25;
+
+      await table.shareTable();
+
+      expect(writeText).toHaveBeenCalledOnce();
+      const copiedUrl = new URL(writeText.mock.calls[0]![0]);
+      expect(copiedUrl.searchParams.get("existing")).toBe("value");
+      expect(copiedUrl.hash).toBe("#section");
+      const payload: unknown = JSON.parse(copiedUrl.searchParams.get("spc-table")!);
+      expect(payload).toMatchObject({
+        prefix: "share-link",
+        selectedTab: "Archive",
+        sort: { Archive: [{ field: "Name", direction: "desc" }] },
+        filter: { Archive: { Name: { contains: "report" } } },
+        columnOrder: { Archive: ["Name", "Status"] },
+        hiddenColumns: { Archive: ["Status"] },
+        pinnedColumns: { Archive: ["Name"] },
+        pageSize: 25,
+      });
+
+      storage.set("SharepointTable-share-link", JSON.stringify({ Tab: "Records", Sort: {}, Filter: {} }));
+      window.history.replaceState(null, "", copiedUrl.toString());
+      const recipientTable = createTable();
+      recipientTable.prefix = "share-link";
+      recipientTable.allTabs = ["Records", "Archive"];
+      recipientTable.ngOnInit();
+
+      expect(recipientTable.selectedTab).toBe("Archive");
+      expect(recipientTable.sort).toEqual({ Archive: [{ field: "Name", direction: "desc" }] });
+      expect(recipientTable.filter).toEqual({ Archive: { Name: { contains: "report" } } });
+      expect(recipientTable.columnOrder).toEqual({ Archive: ["Name", "Status"] });
+      expect(recipientTable.hiddenColumns).toEqual({ Archive: ["Status"] });
+      expect(recipientTable.pinnedColumns).toEqual({ Archive: ["Name"] });
+      expect(recipientTable.pageSize).toBe(25);
+    } finally {
+      window.history.replaceState(null, "", previousUrl);
+    }
+  });
+
   it("emits the initial selection after restoring the saved tab", () => {
     const table = createTable();
     table.prefix = "initial-selection";
@@ -726,6 +912,29 @@ describe("SharepointChoiceTable", () => {
 
     expect(table.fields("Records").map((column) => column.field)).toEqual(["Name"]);
     expect(table.fields("Archive").map((column) => column.field)).toEqual(["Name", "Status"]);
+  });
+
+  it("pins and restores columns independently for each tab", () => {
+    const table = createTable();
+    table.prefix = "pinned-columns";
+    table.allTabs = ["Records", "Archive"];
+    table.selectedTab = "Records";
+    const column = { field: "Status" };
+    const event = new Event("click");
+
+    table.toggleColumnPin(column, event);
+    expect(table.isColumnPinned(column)).toBe(true);
+    expect(table.pinnedColumns).toEqual({ Records: ["Status"] });
+
+    table.selectedTab = "Archive";
+    expect(table.isColumnPinned(column)).toBe(false);
+    table.toggleColumnPin(column, event);
+    expect(table.pinnedColumns).toEqual({ Records: ["Status"], Archive: ["Status"] });
+
+    const restoredTable = createTable();
+    restoredTable.prefix = "pinned-columns";
+    restoredTable.ngOnInit();
+    expect(restoredTable.pinnedColumns).toEqual({ Records: ["Status"], Archive: ["Status"] });
   });
 
   it("clears sorting and filters while retaining search and column layout", () => {
@@ -1295,6 +1504,41 @@ describe("SharepointChoiceComponent", () => {
 });
 
 describe("SharepointChoiceUtils", () => {
+  it("applies list query options while collecting every page", async () => {
+    const utils = createUtils();
+    const firstPage = [{ Id: 1 }];
+    const secondPage = [{ Id: 2 }];
+    const query = {
+      filter: vi.fn().mockReturnThis(),
+      expand: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      top: vi.fn().mockReturnThis(),
+      async *[Symbol.asyncIterator]() {
+        yield firstPage;
+        yield secondPage;
+      },
+    };
+    const getByTitle = vi.fn(() => ({ items: query }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+
+    const results = await utils.listItems<{ Id: number }>("Claims", {
+      filter: ["Status eq 'Open'", "Archived eq false"],
+      expand: ["Accountant"],
+      select: ["Id", "Title", "Accountant/Title"],
+      orderBy: { field: "Id", ascending: false },
+      pageSize: 2500,
+    });
+
+    expect(results).toEqual([...firstPage, ...secondPage]);
+    expect(getByTitle).toHaveBeenCalledWith("Claims");
+    expect(query.filter).toHaveBeenCalledWith("Status eq 'Open' and Archived eq false");
+    expect(query.expand).toHaveBeenCalledWith("Accountant");
+    expect(query.select).toHaveBeenCalledWith("Id", "Title", "Accountant/Title");
+    expect(query.orderBy).toHaveBeenCalledWith("Id", false);
+    expect(query.top).toHaveBeenCalledWith(2500);
+  });
+
   it("extracts a readable message from escaped JSON embedded in an error", () => {
     const message = MapErrors(
       String.raw`Exception getting API data with status 400 response Exception and body {\"title\":\"Can not create a new broker under company 8 with code 1635 because it already exists as broker 1635. (Parameter \\u0027Code\\u0027)\"}`,
@@ -1415,13 +1659,40 @@ describe("SharepointChoiceUtils", () => {
 
   it("rejects a non-object SharePoint list item response", async () => {
     const utils = createUtils();
-    vi.stubGlobal("alert", vi.fn());
+    const showAlert = vi.fn();
+    vi.stubGlobal("alert", showAlert);
     const loadItem = vi.fn(async () => null);
     const getById = vi.fn(() => loadItem);
     const getByTitle = vi.fn(() => ({ items: { getById } }));
     utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
 
     await expect(utils.data(42, "Requests")).rejects.toThrow("invalid item");
+    expect(showAlert).toHaveBeenCalledOnce();
+  });
+
+  it("can suppress load alerts without swallowing errors", async () => {
+    const utils = createUtils();
+    const showAlert = vi.fn();
+    vi.stubGlobal("alert", showAlert);
+    const loadItem = vi.fn(async () => null);
+    const getById = vi.fn(() => loadItem);
+    const getByTitle = vi.fn(() => ({ items: { getById } }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+
+    await expect(utils.data(42, "Requests", true)).rejects.toThrow("invalid item");
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it("can suppress save alerts without swallowing errors", async () => {
+    const utils = createUtils();
+    const showAlert = vi.fn();
+    vi.stubGlobal("alert", showAlert);
+    const add = vi.fn().mockRejectedValue(new Error("Synthetic save failure"));
+    const getByTitle = vi.fn(() => ({ items: { add } }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+
+    await expect(utils.save({ Title: "Item" }, {}, "Requests", true)).rejects.toThrow("Synthetic save failure");
+    expect(showAlert).not.toHaveBeenCalled();
   });
 
   it("rejects version responses that lack version metadata", async () => {
@@ -1477,6 +1748,36 @@ describe("SharepointChoiceUtils", () => {
       else delete contextWindow._spPageContextInfo;
       if (!watermarkWasPresent) document.getElementById("sp-environment-watermark")?.remove();
     }
+  });
+
+  it("shows a per-file list attachment error and sets its upload date on success", async () => {
+    const utils = createUtils();
+    const attachment: SharepointChoiceAttachment = {
+      FileName: "report.txt",
+      Data: new ArrayBuffer(1),
+    };
+    const attachmentAdd = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Synthetic attachment transfer failure"))
+      .mockResolvedValue({
+        file: async () => ({ ServerRelativeUrl: "/sites/test/Lists/Requests/Attachments/42/report.txt" }),
+      });
+    const update = vi.fn(async () => undefined);
+    const item = { update, attachmentFiles: { add: attachmentAdd } };
+    const getById = vi.fn(() => item);
+    const getByTitle = vi.fn(() => ({ items: { getById } }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+    vi.stubGlobal("alert", vi.fn());
+    const form: SharepointChoiceForm = { Id: 42, Attachments: { results: [attachment] } };
+
+    await expect(utils.save(form, {}, "Requests")).rejects.toContain("Synthetic attachment transfer failure");
+    expect(attachment.UploadError).toContain("Synthetic attachment transfer failure");
+
+    await utils.save(form, {}, "Requests");
+
+    expect(attachment.UploadError).toBeUndefined();
+    expect(attachment.TimeCreated).toBeInstanceOf(Date);
+    expect(attachment.ServerRelativeUrl).toContain("/Attachments/42/report.txt");
   });
 
   it("skips unchanged file metadata updates but still saves changed metadata", async () => {
@@ -1570,6 +1871,88 @@ describe("SharepointChoiceUtils", () => {
       });
       expect(groups).toHaveBeenCalledOnce();
       expect(getByTitle).toHaveBeenCalledWith("Security");
+    } finally {
+      if (previousContext) contextWindow._spPageContextInfo = previousContext;
+      else delete contextWindow._spPageContextInfo;
+    }
+  });
+
+  it("retains SharePoint group permissions when the optional Security list is missing", async () => {
+    const utils = createUtils();
+    const contextWindow = window as typeof window & {
+      _spPageContextInfo?: { webAbsoluteUrl: string; userLoginName?: string; userId?: number };
+    };
+    const previousContext = contextWindow._spPageContextInfo;
+    contextWindow._spPageContextInfo = {
+      webAbsoluteUrl: utils.context,
+      userLoginName: "test-user",
+      userId: 7,
+    };
+
+    const groups = vi.fn(async () => [{ LoginName: "Contoso Owners" }]);
+    const currentUser = Object.assign(
+      vi.fn(async () => ({ Id: 99 })),
+      { groups },
+    );
+    const securityList = vi.fn().mockRejectedValue(Object.assign(new Error("Not Found"), { status: 404 }));
+    const getByTitle = vi.fn(() => securityList);
+    const web = Object.assign(
+      vi.fn(async () => ({ Title: "Contoso" })),
+      {
+        currentUser,
+        lists: { getByTitle },
+      },
+    );
+    utils.sp = { web } as unknown as typeof utils.sp;
+
+    try {
+      await expect(utils.permissions()).resolves.toEqual({
+        userId: 7,
+        perms: { "Contoso Owners": true, Owners: true },
+      });
+      expect(groups).toHaveBeenCalledOnce();
+    } finally {
+      if (previousContext) contextWindow._spPageContextInfo = previousContext;
+      else delete contextWindow._spPageContextInfo;
+    }
+  });
+
+  it("fails closed when the Security list lookup fails for a reason other than it being absent", async () => {
+    const utils = createUtils();
+    const contextWindow = window as typeof window & {
+      _spPageContextInfo?: { webAbsoluteUrl: string; userLoginName?: string; userId?: number };
+    };
+    const previousContext = contextWindow._spPageContextInfo;
+    contextWindow._spPageContextInfo = {
+      webAbsoluteUrl: utils.context,
+      userLoginName: "test-user",
+      userId: 7,
+    };
+
+    const groups = vi.fn(async () => [{ LoginName: "Contoso Owners" }]);
+    const currentUser = Object.assign(
+      vi.fn(async () => ({ Id: 99 })),
+      { groups },
+    );
+    const securityList = vi.fn().mockRejectedValue(Object.assign(new Error("Forbidden"), { status: 403 }));
+    const getByTitle = vi.fn(() => securityList);
+    const web = Object.assign(
+      vi.fn(async () => ({ Title: "Contoso" })),
+      {
+        currentUser,
+        lists: { getByTitle },
+      },
+    );
+    utils.sp = { web } as unknown as typeof utils.sp;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await expect(utils.permissions()).resolves.toEqual({ userId: 0, perms: {} });
+      expect(groups).toHaveBeenCalledOnce();
+      expect(console.error).toHaveBeenCalledWith(
+        "SharepointChoiceUtils.permissions security list lookup error",
+        expect.objectContaining({ status: 403 }),
+      );
     } finally {
       if (previousContext) contextWindow._spPageContextInfo = previousContext;
       else delete contextWindow._spPageContextInfo;
@@ -1671,7 +2054,7 @@ describe("SharepointChoiceUtils", () => {
     callApi.mockRestore();
 
     const { PublicClientApplication } = await import("@azure/msal-browser");
-    vi.spyOn(PublicClientApplication.prototype, "initialize").mockResolvedValue();
+    const initialize = vi.spyOn(PublicClientApplication.prototype, "initialize").mockResolvedValue();
     vi.spyOn(PublicClientApplication.prototype, "handleRedirectPromise").mockResolvedValue(null);
     vi.spyOn(PublicClientApplication.prototype, "getAllAccounts").mockReturnValue([]);
     vi.spyOn(PublicClientApplication.prototype, "acquireTokenSilent").mockResolvedValue({
@@ -1687,6 +2070,20 @@ describe("SharepointChoiceUtils", () => {
       utils.callApi("tenant", "client", "api://items.read", "https://api.example.test/items", "POST", { id: 7 }),
     ).resolves.toEqual({ value: "response" });
 
+    const controller = new AbortController();
+    await utils.callApi(
+      "tenant",
+      "client",
+      "api://items.read",
+      "https://api.example.test/items",
+      "POST",
+      { id: 7 },
+      "json",
+      false,
+      controller.signal,
+    );
+
+    expect(initialize).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledWith(
       "https://api.example.test/items",
       expect.objectContaining({
@@ -1698,6 +2095,17 @@ describe("SharepointChoiceUtils", () => {
         body: JSON.stringify({ id: 7 }),
       }),
     );
+    expect(request).toHaveBeenLastCalledWith(
+      "https://api.example.test/items",
+      expect.objectContaining({ signal: controller.signal }),
+    );
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      utils.callApi("tenant", "client", "api://items.read", "https://api.example.test/items", "GET", undefined, "json", false, aborted.signal),
+    ).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("saves folder list items, resolves query parameters, and ensures nested paths", async () => {
@@ -1714,7 +2122,7 @@ describe("SharepointChoiceUtils", () => {
       id: 42,
       folderPath: "/sites/test/Folder",
     });
-    expect(save).toHaveBeenCalledWith(form, {}, "Requests");
+    expect(save).toHaveBeenCalledWith(form, {}, "Requests", false);
 
     const testDocument = Object.create(document) as Document;
     Object.defineProperty(testDocument, "location", {
@@ -1767,6 +2175,34 @@ describe("SharepointChoiceUtils", () => {
       ListItemAllFields: { Title: "Report" },
     });
     expect(files[0]?.OldListItemAllFields).toEqual({ Title: "Report" });
+  });
+
+  it("shows a per-file upload error and clears it after a successful retry", async () => {
+    const utils = createUtils();
+    const file: SharepointChoiceAttachment = {
+      FileName: "report.txt",
+      Data: new ArrayBuffer(1),
+    };
+    const addUsingPath = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Synthetic file transfer failure"))
+      .mockResolvedValue({ ServerRelativeUrl: "/sites/test/Shared/report.txt" });
+    const getFolderByServerRelativePath = vi.fn(() => ({ files: { addUsingPath } }));
+    utils.sp = { web: { getFolderByServerRelativePath } } as unknown as typeof utils.sp;
+    const showAlert = vi.fn();
+    vi.stubGlobal("alert", showAlert);
+
+    await expect(
+      utils.saveFiles("/sites/test/Shared", undefined, undefined, { results: [file] }, undefined, true),
+    ).rejects.toContain("Synthetic file transfer failure");
+    expect(file.UploadError).toContain("Synthetic file transfer failure");
+    expect(showAlert).not.toHaveBeenCalled();
+
+    await utils.saveFiles("/sites/test/Shared", undefined, undefined, { results: [file] }, undefined);
+
+    expect(file.UploadError).toBeUndefined();
+    expect(file.ServerRelativeUrl).toBe("/sites/test/Shared/report.txt");
+    expect(file.TimeCreated).toBeInstanceOf(Date);
   });
 
   it("moves folders after creating their destination parent and skips same-path moves", async () => {

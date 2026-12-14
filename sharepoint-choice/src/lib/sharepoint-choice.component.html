@@ -6,20 +6,32 @@
 
 <div
   class="choice"
+  lang="en-GB"
+  role="group"
+  [attr.aria-labelledby]="accessibilityLabelId"
+  [attr.aria-describedby]="desc ? accessibilityDescriptionId : null"
   [ngClass]="{ noTitle: !title }"
   title="{{ !desc ? (title ?? '') : '' }}"
   [hidden]="spec && !spec[field] && !override">
-  @if (title) {
-    <span title="{{ !desc ? '' : title }}">{{ title }}</span>
-  }
+  <span
+    [id]="accessibilityLabelId"
+    [class.sr-only]="!title"
+    [attr.title]="desc ? title : null">{{ title || internal }}</span>
 
   @if (desc) {
-    <i
+    <button
+      type="button"
+      class="HelpToggle"
+      [attr.aria-label]="'Show help for ' + (title || internal)"
+      [attr.aria-expanded]="!!tooltip"
+      [attr.aria-controls]="accessibilityDescriptionId"
       (mouseenter)="showHideTooltip(true)"
       (mouseleave)="showHideTooltip(false)"
-      >(i)</i
-    >
+      (focus)="showHideTooltip(true)"
+      (blur)="showHideTooltip(false)">(i)</button>
     <div
+      [id]="accessibilityDescriptionId"
+      role="tooltip"
       class="ToolTip"
       [hidden]="!tooltip">
       {{ desc }}
@@ -27,7 +39,7 @@
   }
 
   @if (req) {
-    <span class="Required">*</span>
+    <span class="Required" aria-hidden="true">*</span>
   }
 
   <div class="{{ type }}">
@@ -40,6 +52,7 @@
             type="checkbox"
             [(ngModel)]="form[field]"
             [required]="req"
+            [attr.aria-labelledby]="accessibilityLabelId"
             name="SharepointChoice{{ prefix }}{{ field }}"
             (change)="changed()" />
         </label>
@@ -49,6 +62,7 @@
         @if (!disabled) {
           <input
             placeholder="Filter or search {{ title || internal }} below"
+            [attr.aria-label]="'Search ' + (title || internal)"
             name="SharepointChoice{{ prefix }}{{ field }}_Search"
             [(ngModel)]="otherText"
             [ngModelOptions]="{ standalone: true }" /><br />
@@ -61,6 +75,7 @@
           [disabled]="disabled"
           [ngModel]="templateResults(field)"
           [required]="req"
+          [attr.aria-labelledby]="accessibilityLabelId"
           name="SharepointChoice{{ prefix }}{{ field }}">
           @for (i of c; track $index) {
             <option [value]="i">{{ i }}</option>
@@ -75,6 +90,7 @@
             (ngModelChange)="selChangeS($event)"
             [ngModel]="form[field]"
             [required]="req"
+            [attr.aria-labelledby]="accessibilityLabelId"
             name="SharepointChoice{{ prefix }}{{ field }}"
             [style.width.%]="!inChoices(c) ? 50 : 100"
             [hidden]="disabled && !inChoices(c)">
@@ -101,6 +117,7 @@
             type="text"
             [(ngModel)]="form[field]"
             [required]="req"
+            [attr.aria-label]="'Other ' + (title || internal)"
             name="SharepointChoice{{ prefix }}{{ field }}_Other"
             [style.width.%]="!disabled || inChoices(c) ? 50 : 100"
             maxlength="250"
@@ -116,6 +133,7 @@
                 type="radio"
                 [(ngModel)]="form[field]"
                 [required]="req"
+                [attr.aria-label]="(title || internal) + ': ' + (select.none || 'No selection')"
                 name="SharepointChoice{{ prefix }}{{ field }}"
                 (change)="changed()" />
               {{ select.none }}
@@ -129,6 +147,7 @@
                 type="radio"
                 [(ngModel)]="form[field]"
                 [required]="req"
+                [attr.aria-label]="(title || internal) + ': ' + i"
                 name="SharepointChoice{{ prefix }}{{ field }}"
                 (change)="changed()" />
               {{ i }}
@@ -148,6 +167,7 @@
           type="number"
           [(ngModel)]="form[field]"
           [required]="req"
+          [attr.aria-labelledby]="accessibilityLabelId"
           name="SharepointChoice{{ prefix }}{{ field }}"
           [min]="get('Min') ?? null"
           [max]="get('Max') ?? null"
@@ -162,6 +182,7 @@
           [ngModel]="niceNumber()"
           (ngModelChange)="numberSet($event)"
           [required]="req"
+          [attr.aria-labelledby]="accessibilityLabelId"
           name="SharepointChoice{{ prefix }}{{ field }}"
           [min]="get('Min') ?? null"
           [max]="get('Max') ?? null"
@@ -177,6 +198,7 @@
           [ngModel]="niceNumber(bcp47)"
           (ngModelChange)="numberSet($event, bcp47)"
           [required]="req"
+          [attr.aria-labelledby]="accessibilityLabelId"
           name="SharepointChoice{{ prefix }}{{ field }}"
           [min]="get('Min') ?? null"
           [max]="get('Max') ?? null"
@@ -190,6 +212,7 @@
             [ngModel]="templateDateValue(field) | date: 'yyyy-MM-dd'"
             (ngModelChange)="dateSet($event)"
             [required]="req"
+            [attr.aria-labelledby]="accessibilityLabelId"
             name="SharepointChoice{{ prefix }}{{ field }}"
             [min]="get('Min') ?? null"
             [max]="get('Max') ?? null"
@@ -201,6 +224,7 @@
             [ngModel]="templateDateValue(field) | date: 'yyyy-MM-ddTHH:mm'"
             (ngModelChange)="dateSet($event)"
             [required]="req"
+            [attr.aria-labelledby]="accessibilityLabelId"
             name="SharepointChoice{{ prefix }}{{ field }}"
             [min]="get('Min') ?? null"
             [max]="get('Max') ?? null"
@@ -211,9 +235,15 @@
         <input
           [disabled]="disabled"
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="results.length > 0"
+          [attr.aria-controls]="results.length > 0 ? suggestionsId : null"
+          [attr.aria-activedescendant]="pos >= 0 ? suggestionId(pos) : null"
           [pattern]="text.pattern || '.*'"
           [(ngModel)]="form[field]"
           [required]="req"
+          [attr.aria-labelledby]="accessibilityLabelId"
           name="SharepointChoice{{ prefix }}{{ field }}"
           [maxlength]="get('MaxLength') ?? null"
           (change)="changed()"
@@ -229,21 +259,23 @@
         @if (!disabled && results.length > 0) {
           <div style="position: relative; padding: 0">
             <div class="AutoComplete">
-              <ul>
+              <ul
+                [id]="suggestionsId"
+                role="listbox"
+                [attr.aria-label]="'Suggestions for ' + (title || internal)">
                 @for (result of results; track $index; let i = $index) {
                   <li
+                    [id]="suggestionId(i)"
+                    role="option"
+                    [attr.aria-selected]="pos == i"
                     (click)="selectedText(result)"
                     [hidden]="result['hide']"
                     [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ result[field] }}
                   </li>
                 }
-                <li
-                  style="text-align: right"
-                  (click)="selectedText(null)">
-                  Cancel
-                </li>
               </ul>
+              <button type="button" class="SuggestionCancel" (click)="selectedText(null)">Cancel suggestions</button>
             </div>
           </div>
         }
@@ -253,10 +285,16 @@
         <input
           [disabled]="disabled"
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="results.length > 0"
+          [attr.aria-controls]="results.length > 0 ? suggestionsId : null"
+          [attr.aria-activedescendant]="pos >= 0 ? suggestionId(pos) : null"
           [pattern]="text.pattern || '.*'"
           [ngModel]="otherText"
           (ngModelChange)="setLookupSearchText($event)"
           [required]="req"
+          [attr.aria-label]="'Search ' + (title || internal)"
           name="SharepointChoice{{ prefix }}{{ field }}"
           (change)="changed()"
           (keyup)="onUpText($event.key)"
@@ -266,21 +304,23 @@
         @if (!disabled && results.length > 0) {
           <div style="position: relative; padding: 0">
             <div class="AutoComplete">
-              <ul>
+              <ul
+                [id]="suggestionsId"
+                role="listbox"
+                [attr.aria-label]="'Suggestions for ' + (title || internal)">
                 @for (result of results; track $index; let i = $index) {
                   <li
+                    [id]="suggestionId(i)"
+                    role="option"
+                    [attr.aria-selected]="pos == i"
                     (click)="selectedText(result)"
                     [hidden]="result['hide']"
                     [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ result[lookup] }}
                   </li>
                 }
-                <li
-                  style="text-align: right"
-                  (click)="selectedText(null)">
-                  Cancel
-                </li>
               </ul>
+              <button type="button" class="SuggestionCancel" (click)="selectedText(null)">Cancel suggestions</button>
             </div>
           </div>
         }
@@ -304,10 +344,16 @@
         <input
           [disabled]="disabled"
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="results.length > 0"
+          [attr.aria-controls]="results.length > 0 ? suggestionsId : null"
+          [attr.aria-activedescendant]="pos >= 0 ? suggestionId(pos) : null"
           [pattern]="text.pattern || '.*'"
           [ngModel]="otherText"
           (ngModelChange)="setLookupSearchText($event)"
           [ngModelOptions]="{ standalone: true }"
+          [attr.aria-label]="'Search ' + (title || internal)"
           name="SharepointChoice{{ prefix }}{{ field }}_Search"
           (keyup)="onUpText($event.key)"
           (click)="onUpText(undefined)"
@@ -322,21 +368,23 @@
         @if (!disabled && results.length > 0) {
           <div style="position: relative; padding: 0">
             <div class="AutoComplete">
-              <ul>
+              <ul
+                [id]="suggestionsId"
+                role="listbox"
+                [attr.aria-label]="'Suggestions for ' + (title || internal)">
                 @for (result of results; track $index; let i = $index) {
                   <li
+                    [id]="suggestionId(i)"
+                    role="option"
+                    [attr.aria-selected]="pos == i"
                     (click)="selectedText(result)"
                     [hidden]="result['hide']"
                     [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ result[lookup] }}
                   </li>
                 }
-                <li
-                  style="text-align: right"
-                  (click)="selectedText(null)">
-                  Cancel
-                </li>
               </ul>
+              <button type="button" class="SuggestionCancel" (click)="selectedText(null)">Cancel suggestions</button>
             </div>
           </div>
         }
@@ -350,6 +398,7 @@
               <textarea
                 [(ngModel)]="form[field]"
                 [required]="req"
+                [attr.aria-labelledby]="accessibilityLabelId"
                 name="SharepointChoice{{ prefix }}{{ field }}"
                 (change)="changed()"
                 [style]="
@@ -360,6 +409,7 @@
             } @else {
               <textarea
                 [required]="req"
+                [attr.aria-labelledby]="accessibilityLabelId"
                 name="SharepointChoice{{ prefix }}{{ field }}"
                 (change)="changedA($event)"
                 [style]="
@@ -380,6 +430,7 @@
                   placeholder="{{ title || internal }}..."
                   (ngModelChange)="changed()"
                   name="SharepointChoice{{ prefix }}{{ field }}"
+                  [attr.aria-label]="title || internal"
                   [required]="req"
                   [outputFormat]="'html'">
                 </ngx-editor>
@@ -390,6 +441,7 @@
                   placeholder="{{ title || internal }}..."
                   (ngModelChange)="changedA($event)"
                   name="SharepointChoice{{ prefix }}{{ field }}"
+                  [attr.aria-label]="title || internal"
                   [required]="req"
                   [outputFormat]="'html'">
                 </ngx-editor>
@@ -436,6 +488,7 @@
           [ngModel]="templateObjectString(field, 'Latitude')"
           (ngModelChange)="setTemplateObjectString(field, 'Latitude', $event)"
           [required]="req"
+          [attr.aria-label]="'Latitude for ' + (title || internal)"
           name="SharepointChoice{{ prefix }}{{ field }}_Latitude"
           placeholder="Latitude"
           pattern="^-?\d+(\.\d+)?$"
@@ -446,6 +499,7 @@
           [ngModel]="templateObjectString(field, 'Longitude')"
           (ngModelChange)="setTemplateObjectString(field, 'Longitude', $event)"
           name="SharepointChoice{{ prefix }}{{ field }}_Longitude"
+          [attr.aria-label]="'Longitude for ' + (title || internal)"
           placeholder="Longitude"
           pattern="^-?\d+(\.\d+)?$"
           (change)="changed()"
@@ -472,6 +526,7 @@
           [ngModel]="templateObjectString(field, 'Url')"
           (ngModelChange)="setTemplateObjectString(field, 'Url', $event)"
           [required]="req"
+          [attr.aria-label]="'URL for ' + (title || internal)"
           name="SharepointChoice{{ prefix }}{{ field }}_Url"
           placeholder="https://"
           pattern="^.+\:\/\/.+$|^mailto\:.+$"
@@ -482,6 +537,7 @@
           [ngModel]="templateObjectString(field, 'Description')"
           (ngModelChange)="setTemplateObjectString(field, 'Description', $event)"
           name="SharepointChoice{{ prefix }}{{ field }}_Desc"
+          [attr.aria-label]="'Link description for ' + (title || internal)"
           maxlength="250"
           (change)="changed()"
           style="width: 50%" />
@@ -495,7 +551,8 @@
               Update selected:
               <select
                 (change)="setClasses($event)"
-                name="SharepointChoice{{ prefix }}{{ field }}_Cat">
+                name="SharepointChoice{{ prefix }}{{ field }}_Cat"
+                [attr.aria-label]="'Update file type for selected ' + (title || internal) + ' files'">
                 <option
                   disabled
                   selected
@@ -510,6 +567,8 @@
 
             <table
               class="files desktop"
+              lang="en-GB"
+              [attr.aria-label]="(title || internal) + ' files'"
               (dragover)="over($event)"
               (dragleave)="leave($event)"
               (drop)="drop($event)"
@@ -517,45 +576,49 @@
               <tr>
                 <th [hidden]="!file.check"></th>
                 @if (field != "Attachments" && file.doctype) {
-                  <th style="width: 0; white-space: nowrap">
-                    <span
-                      style="cursor: pointer"
-                      (click)="changeSort(file.doctype)">
-                      File Type
-                    </span>
+                  <th
+                    scope="col"
+                    style="width: 0; white-space: nowrap"
+                    [attr.aria-sort]="sort == '+' + file.doctype ? 'ascending' : sort == '-' + file.doctype ? 'descending' : 'none'">
+                    <button
+                      type="button"
+                      class="SortByDate"
+                      (click)="changeSort(file.doctype)">File type</button>
                     <select
                       style="width: 30px; border: none; margin-left: 8px"
                       [(ngModel)]="otherText"
                       [ngModelOptions]="{ standalone: true }"
-                      name="SharepointChoice{{ prefix }}{{ field }}_Filter">
+                      name="SharepointChoice{{ prefix }}{{ field }}_Filter"
+                      [attr.aria-label]="'Filter by ' + friendlyName(file.doctype)">
                       <option value>All</option>
 
                       @for (v of usedTypes(); track $index) {
                         <option value="{{ v }}">{{ v }}</option>
                       }
                     </select>
-                    <span [hidden]="sort != '+' + file.doctype">&#9660;</span>
-                    <span [hidden]="sort != '-' + file.doctype">&#9650;</span>
+                    <span aria-hidden="true" [hidden]="sort != '+' + file.doctype">&#9660;</span>
+                    <span aria-hidden="true" [hidden]="sort != '-' + file.doctype">&#9650;</span>
                   </th>
                 }
-                <th>
-                  <span
-                    style="cursor: pointer; min-width: 40%"
-                    (click)="changeSort('Title')">
-                    File Name
-                  </span>
-                  <span [hidden]="sort != '+Title'">&#9660;</span>
-                  <span [hidden]="sort != '-Title'">&#9650;</span>
+                <th
+                  scope="col"
+                  [attr.aria-sort]="sort == '+Title' ? 'ascending' : sort == '-Title' ? 'descending' : 'none'">
+                  <button
+                    type="button"
+                    class="SortByDate"
+                    (click)="changeSort('Title')">File name</button>
+                  <span aria-hidden="true" [hidden]="sort != '+Title'">&#9660;</span>
+                  <span aria-hidden="true" [hidden]="sort != '-Title'">&#9650;</span>
                 </th>
                 @if (field != "Attachments" && file.notes) {
-                  <th>
+                  <th scope="col">
                     <span>
                       {{ friendlyName(file.notes) }}
                     </span>
                   </th>
                 }
                 @for (k of keys; track $index) {
-                  <th style="width: 0; min-width: 75px">
+                  <th scope="col" style="width: 0; min-width: 75px">
                     <span>
                       @let fs = file.spec?.[k];
                       {{ fs?.Title || friendlyName(fs?.InternalName) }}
@@ -563,17 +626,22 @@
                   </th>
                 }
                 @if (field != "Attachments") {
-                  <th style="width: 0; white-space: nowrap">
-                    <span
-                      style="cursor: pointer"
-                      (click)="changeSort('Created')">
-                      Date Uploaded
-                    </span>
-                    <span [hidden]="sort != '+Created'">&#9660;</span>
-                    <span [hidden]="sort != '-Created'">&#9650;</span>
+                  <th
+                    scope="col"
+                    style="width: 0; white-space: nowrap"
+                    [attr.aria-sort]="sort == '+Created' ? 'ascending' : sort == '-Created' ? 'descending' : 'none'">
+                    <button
+                      type="button"
+                      class="SortByDate"
+                      (click)="changeSort('Created')"
+                      aria-label="Sort by date uploaded">
+                      Date uploaded
+                      <span aria-hidden="true" [hidden]="sort != '+Created'">&#9660;</span>
+                      <span aria-hidden="true" [hidden]="sort != '-Created'">&#9650;</span>
+                    </button>
                   </th>
                 } @else {
-                  <th style="width: 0"></th>
+                  <th scope="col" style="width: 0"></th>
                 }
               </tr>
               @for (f of files; track $index; let i = $index) {
@@ -593,7 +661,8 @@
                       "
                       [(ngModel)]="f.Checked"
                       [ngModelOptions]="{ standalone: true }"
-                      name="SharepointChoice{{ prefix }}{{ field }}_Checked_{{ i }}" />
+                      name="SharepointChoice{{ prefix }}{{ field }}_Checked_{{ i }}"
+                      [attr.aria-label]="'Select ' + f.FileName" />
                   </td>
                   @if (field != "Attachments" && file.doctype) {
                     <td
@@ -620,13 +689,13 @@
                         listItem["Title"] || f.FileName
                       }}</span>
 
-                      <a
+                      <button
+                        type="button"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
-                        title="Undelete"
+                        [attr.aria-label]="'Restore ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >+</a
-                      >
+                        >Restore</button>
                     </td>
                   } @else if (
                     field != "Attachments" && file.archive && templateHasValue(listItem, file.archive || "Archive")
@@ -634,20 +703,20 @@
                     <td>
                       <span style="text-decoration: line-through">{{ listItem["Title"] || f.FileName }}</span>
 
-                      <a
+                      <button
+                        type="button"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
-                        title="Undelete"
+                        [attr.aria-label]="'Restore ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >+</a
-                      >
-                      <a
+                        >Restore</button>
+                      <button
+                        type="button"
                         style="color: red; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, true)"
-                        title="Delete"
+                        [attr.aria-label]="'Delete ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >x</a
-                      >
+                        >Delete</button>
                     </td>
                   } @else {
                     <td style="position: relative">
@@ -657,15 +726,17 @@
                         href="{{ f.ServerRelativeUrl }}"
                         >{{ listItem["Title"] || f.FileName }}</a
                       >
-                      <a
+                      <button
+                        type="button"
                         [hidden]="!f.ServerRelativeUrl || file.download"
                         (click)="newTab(f, $event)"
                         style="cursor: pointer"
-                        >{{ listItem["Title"] || f.FileName }}</a
-                      >
+                        [attr.aria-label]="'Open ' + (listItem['Title'] || f.FileName) + ' in SharePoint'">
+                        {{ listItem["Title"] || f.FileName }}
+                      </button>
 
                       @if (field == "Attachments") {
-                        <a [hidden]="f.ServerRelativeUrl">{{ f.FileName }}</a>
+                        <span [hidden]="f.ServerRelativeUrl">{{ f.FileName }}</span>
                       } @else if (listItem) {
                         <input
                           [disabled]="disabled"
@@ -674,17 +745,18 @@
                           (change)="changed()"
                           style="width: calc(100% - 38px)"
                           name="SharepointChoice{{ prefix }}{{ field }}_Name_{{ i }}"
-                          [title]="f.FileName + ' - ' + fileSize(f.Length)" />
+                          [title]="f.FileName + ' - ' + fileSize(f.Length)"
+                          [attr.aria-label]="'File name for ' + f.FileName" />
                         {{ f.FileName.substring(f.FileName.lastIndexOf(".") + 1).toLowerCase() }}
                       }
 
-                      <a
+                      <button
+                        type="button"
                         style="color: red; padding-left: 8px; cursor: pointer; position: absolute"
                         (click)="delete(f, true)"
-                        title="Delete"
+                        [attr.aria-label]="'Delete ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >x</a
-                      >
+                        >Delete</button>
                     </td>
                   }
                   @if (field != "Attachments" && file.notes) {
@@ -729,13 +801,19 @@
                       }
                     </td>
                   }
-                  <td>
+                  <td
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    [title]="f.UploadError || ''">
                     {{
-                      !f.ServerRelativeUrl
-                        ? "Awaiting save"
-                        : !f.TimeCreated
-                          ? ""
-                          : (f.TimeCreated | date: "dd MMM yyyy HH:mm")
+                      f.UploadError
+                        ? "Failed: " + f.UploadError
+                        : !f.ServerRelativeUrl
+                          ? "Awaiting save"
+                          : !f.TimeCreated
+                            ? ""
+                            : (f.TimeCreated | date: "dd MMM yyyy HH:mm")
                     }}
                   </td>
                 </tr>
@@ -761,13 +839,13 @@
                         listItem["Title"] || f.FileName
                       }}</span>
 
-                      <a
+                      <button
+                        type="button"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
-                        title="Undelete"
+                        [attr.aria-label]="'Restore ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >+</a
-                      >
+                        >Restore</button>
                     </div>
                   } @else if (
                     field != "Attachments" && file.archive && templateHasValue(listItem, file.archive || "Archive")
@@ -775,20 +853,20 @@
                     <div>
                       <span style="text-decoration: line-through">{{ listItem["Title"] || f.FileName }}</span>
 
-                      <a
+                      <button
+                        type="button"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
-                        title="Undelete"
+                        [attr.aria-label]="'Restore ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >+</a
-                      >
-                      <a
+                        >Restore</button>
+                      <button
+                        type="button"
                         style="color: red; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, true)"
-                        title="Delete"
+                        [attr.aria-label]="'Delete ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >x</a
-                      >
+                        >Delete</button>
                     </div>
                   } @else {
                     <div style="position: relative">
@@ -806,7 +884,8 @@
                         [(ngModel)]="f.Checked"
                         [ngModelOptions]="{ standalone: true }"
                         (change)="changed()"
-                        name="SharepointChoice{{ prefix }}{{ field }}_Check_{{ i }}" />
+                        name="SharepointChoice{{ prefix }}{{ field }}_Check_{{ i }}"
+                        [attr.aria-label]="'Select ' + f.FileName" />
 
                       <a
                         [hidden]="!f.ServerRelativeUrl || !file.download"
@@ -814,15 +893,17 @@
                         href="{{ f.ServerRelativeUrl }}"
                         >{{ listItem["Title"] || f.FileName }}</a
                       >
-                      <a
+                      <button
+                        type="button"
                         [hidden]="!f.ServerRelativeUrl || file.download"
                         (click)="newTab(f, $event)"
                         style="cursor: pointer"
-                        >{{ listItem["Title"] || f.FileName }}</a
-                      >
+                        [attr.aria-label]="'Open ' + (listItem['Title'] || f.FileName) + ' in SharePoint'">
+                        {{ listItem["Title"] || f.FileName }}
+                      </button>
 
                       @if (field == "Attachments") {
-                        <a [hidden]="f.ServerRelativeUrl">{{ f.FileName }}</a>
+                        <span [hidden]="f.ServerRelativeUrl">{{ f.FileName }}</span>
                       } @else if (listItem) {
                         <textarea
                           [disabled]="disabled"
@@ -832,17 +913,18 @@
                           name="SharepointChoice{{ prefix }}{{ field }}_Name_{{ i }}"
                           (keydown.enter)="enterKey($event)"
                           (change)="changed()"
-                          [title]="f.FileName + ' - ' + fileSize(f.Length)">
+                          [title]="f.FileName + ' - ' + fileSize(f.Length)"
+                          [attr.aria-label]="'File name for ' + f.FileName">
                         </textarea>
                       }
 
-                      <a
+                      <button
+                        type="button"
                         style="color: red; padding-left: 8px; cursor: pointer; position: absolute"
                         (click)="delete(f, true)"
-                        title="Delete"
+                        [attr.aria-label]="'Delete ' + f.FileName"
                         [hidden]="disabled || fileSizeOver"
-                        >x</a
-                      >
+                        >Delete</button>
                     </div>
 
                     @if (field != "Attachments" && file.doctype) {
@@ -907,13 +989,19 @@
                       </div>
                     }
                   }
-                  <div>
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    [title]="f.UploadError || ''">
                     {{
-                      !f.ServerRelativeUrl
-                        ? "Awaiting save"
-                        : !f.TimeCreated
-                          ? ""
-                          : (f.TimeCreated | date: "dd MMM yyyy HH:mm")
+                      f.UploadError
+                        ? "Failed: " + f.UploadError
+                        : !f.ServerRelativeUrl
+                          ? "Awaiting save"
+                          : !f.TimeCreated
+                            ? ""
+                            : (f.TimeCreated | date: "dd MMM yyyy HH:mm")
                     }}
                   </div>
                 </div>
@@ -954,7 +1042,10 @@
                 [hidden]="office.type == 'Outlook'">
                 Import open file
               </button>
-              <div style="color: red">{{ office.alert ?? "" }}</div>
+              <div
+                style="color: red"
+                role="alert"
+                aria-live="assertive">{{ office.alert ?? "" }}</div>
             }
 
             <input
@@ -964,8 +1055,12 @@
               style="display: none !important"
               multiple
               (change)="add($event.target)"
+              [attr.aria-label]="'Choose files for ' + (title || internal)"
               name="SharepointChoice{{ prefix }}{{ field }}" />
-            <button (click)="fileInput.click()">Browse file</button>
+            <button
+              type="button"
+              [attr.aria-label]="'Browse files for ' + (title || internal)"
+              (click)="fileInput.click()">Browse files</button>
 
             <input
               style="display: none !important"
@@ -981,20 +1076,25 @@
           @for (user of templateUserIds(field + "Id"); track $index) {
             <span style="padding: 8px"
               >{{ displayUser(user) }}
-              <a
+              <button
+                type="button"
                 (click)="removeUser(user)"
                 style="color: red"
                 [hidden]="disabled"
-                >X</a
-              ></span
-            >
+                [attr.aria-label]="'Remove ' + displayUser(user)">Remove</button></span>
           }
         </div>
         <input
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="users.length > 0"
+          [attr.aria-controls]="users.length > 0 ? suggestionsId : null"
+          [attr.aria-activedescendant]="pos >= 0 ? suggestionId(pos) : null"
           [(ngModel)]="otherText"
           [ngModelOptions]="{ standalone: true }"
           name="SharepointChoice{{ prefix }}{{ field }}"
+          [attr.aria-label]="'Search for people in ' + (title || internal)"
           (keyup)="onUpUser($event.key)"
           (click)="onUpUser(undefined)"
           [hidden]="disabled"
@@ -1009,22 +1109,22 @@
         @if (!disabled && users.length > 0) {
           <div style="position: relative; padding: 0">
             <div class="AutoComplete">
-              <ul>
+              <ul
+                [id]="suggestionsId"
+                role="listbox"
+                [attr.aria-label]="'People suggestions for ' + (title || internal)">
                 @for (user of users; track $index; let i = $index) {
                   <li
+                    [id]="suggestionId(i)"
+                    role="option"
+                    [attr.aria-selected]="pos == i"
                     (click)="selectedUser(user)"
                     [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ user.Title }}
                   </li>
                 }
               </ul>
-              <ul>
-                <li
-                  style="text-align: right"
-                  (click)="selectedUser(null)">
-                  Cancel
-                </li>
-              </ul>
+              <button type="button" class="SuggestionCancel" (click)="selectedUser(null)">Cancel suggestions</button>
             </div>
           </div>
         }
@@ -1034,20 +1134,25 @@
           @if (templateUserId(field + "Id")) {
             <span style="padding: 8px"
               >{{ displayUser(templateUserId(field + "Id")) }}
-              <a
+              <button
+                type="button"
                 (click)="removeUser(null)"
                 style="color: red"
                 [hidden]="disabled"
-                >X</a
-              ></span
-            >
+                [attr.aria-label]="'Remove ' + displayUser(templateUserId(field + 'Id'))">Remove</button></span>
           }
         </div>
         <input
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          [attr.aria-expanded]="users.length > 0"
+          [attr.aria-controls]="users.length > 0 ? suggestionsId : null"
+          [attr.aria-activedescendant]="pos >= 0 ? suggestionId(pos) : null"
           [(ngModel)]="otherText"
           [ngModelOptions]="{ standalone: true }"
           name="SharepointChoice{{ prefix }}{{ field }}"
+          [attr.aria-label]="'Search for a person in ' + (title || internal)"
           (keyup)="onUpUser($event.key)"
           (click)="onUpUser(undefined)"
           [hidden]="disabled || form[field + 'Id']"
@@ -1062,22 +1167,22 @@
         @if (!disabled && users.length > 0) {
           <div style="position: relative; padding: 0">
             <div class="AutoComplete">
-              <ul>
+              <ul
+                [id]="suggestionsId"
+                role="listbox"
+                [attr.aria-label]="'People suggestions for ' + (title || internal)">
                 @for (user of users; track $index; let i = $index) {
                   <li
+                    [id]="suggestionId(i)"
+                    role="option"
+                    [attr.aria-selected]="pos == i"
                     (click)="selectedUser(user)"
                     [style]="pos == i ? 'background-color: rgba(0, 0, 0, 0.04);' : ''">
                     {{ user.Title }}
                   </li>
                 }
               </ul>
-              <ul>
-                <li
-                  style="text-align: right"
-                  (click)="selectedUser(null)">
-                  Cancel
-                </li>
-              </ul>
+              <button type="button" class="SuggestionCancel" (click)="selectedUser(null)">Cancel suggestions</button>
             </div>
           </div>
         }
@@ -1117,4 +1222,11 @@
       }
     </ul>
   }
+  <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" lang="en-GB">
+    @if (results.length > 0) {
+    {{results.length}} {{results.length === 1 ? 'suggestion' : 'suggestions'}} available. Use the up and down arrow keys to browse.
+    } @else if (users.length > 0) {
+    {{users.length}} {{users.length === 1 ? 'person suggestion' : 'people suggestions'}} available. Use the up and down arrow keys to browse.
+    }
+  </div>
 </div>

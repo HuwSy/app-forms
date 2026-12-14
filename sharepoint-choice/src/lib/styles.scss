@@ -214,6 +214,56 @@ a.fc-event {
 
 /* Start App styles */
 [ng-version] {
+  .sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+  }
+
+  .FilterToggle,
+  .RowSelection,
+  .SuggestionCancel,
+  .HelpToggle,
+  .SortByDate {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .FilterToggle:focus-visible,
+  .RowSelection:focus-visible,
+  .SuggestionCancel:focus-visible,
+  .HelpToggle:focus-visible,
+  .SortByDate:focus-visible {
+    outline: 3px solid #005a9e;
+    outline-offset: 2px;
+  }
+
+  .SuggestionCancel {
+    display: block;
+    margin-left: auto;
+    padding: 8px;
+    text-align: right;
+  }
+
+  .RowSelection {
+    min-width: 24px;
+    padding: 2px;
+  }
+
+  .SortByDate {
+    padding: 0;
+    text-align: left;
+  }
+
   h3 {
     clear: both;
   }
@@ -379,6 +429,26 @@ a.fc-event {
     }
   }
 
+  li > button {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  li > button:focus-visible,
+  .FilterToggle:focus-visible,
+  .RowSelection:focus-visible {
+    outline: 3px solid #005a9e;
+    outline-offset: 2px;
+  }
+
   ul.versions {
     font-size: small;
     max-height: 24px;
@@ -474,7 +544,7 @@ a.fc-event {
   .noTitle {
     margin: 0;
 
-    > span {
+    > span:not(.sr-only) {
       display: none;
     }
 
@@ -624,6 +694,17 @@ a.fc-event {
         cursor: pointer;
       }
 
+      th.pinned {
+        position: sticky;
+        z-index: 11;
+      }
+
+      td.pinned {
+        position: sticky;
+        z-index: 1;
+        background-color: inherit;
+      }
+
       th.reorderable {
         cursor: grab;
       }
@@ -670,6 +751,14 @@ a.fc-event {
 
       tr.selected {
         background-color: rgba(1, 1, 1, 0.1);
+      }
+
+      tr.dirty {
+        background-color: rgba(253, 185, 20, 0.2) !important;
+      }
+
+      tr.dirty:hover {
+        background-color: rgba(253, 185, 20, 0.35) !important;
       }
 
       tr.loading {
@@ -866,7 +955,8 @@ a.fc-event {
       align-items: center;
       gap: 8px;
 
-      .Clear {
+      .Clear,
+      .Share {
         height: 32px;
         margin-top: 1px;
         padding: 0 10px;
@@ -877,12 +967,14 @@ a.fc-event {
         cursor: pointer;
       }
 
-      .Clear:hover:not(:disabled) {
+      .Clear:hover:not(:disabled),
+      .Share:hover:not(:disabled) {
         background-color: #16314a;
         color: white;
       }
 
-      .Clear:disabled {
+      .Clear:disabled,
+      .Share:disabled {
         cursor: not-allowed;
         opacity: 0.6;
       }
