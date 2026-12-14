@@ -1,6 +1,6 @@
 {
   "name": "angular-wrapper",
-  "version": "1.15.15",
+  "version": "1.15.16",
   "private": false,
   "scripts": {
     "build": "heft test --clean --production && heft package-solution --production",
