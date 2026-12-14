@@ -46,32 +46,37 @@ import {
 } from "./sharepoint-choice.models";
 import { SharepointChoiceRefresh } from "./sharepoint-choice.refresh";
 
+/** SharePoint user data retained for people-picker display and selection. */
 interface SharepointChoiceUser {
   Id: number;
   Title: string;
   LoginName: string;
 }
 
+/** Display text paired with the ID of a selected lookup item. */
 interface SharepointChoiceLookupLabel {
   id: number;
   label: string;
 }
 
+/** Optional host APIs detected on the browser window. */
 interface SharepointChoiceWindow extends Window {
   Office?: typeof Office;
   chrome?: unknown;
 }
 
+/** Minimal Graph response shape used when reading an Outlook attachment. */
 interface OutlookAttachmentResponse {
   lastModifiedDateTime: string;
   contentBytes: string;
 }
 
+/** SharePoint folder metadata, whose property names vary by library/version. */
 interface SharePointFolderProperties {
-  // SharePoint folder property names vary by library/version; callers validate the property they consume.
   [propertyName: string]: unknown;
 }
 
+/** File metadata returned for a SharePoint list item. */
 interface SharePointFileListItem {
   File: {
     TimeCreated: string;
@@ -83,17 +88,21 @@ interface SharePointFileListItem {
 
 let nextChoiceAccessibilityId = 0;
 
+/** Positional fields used to resolve a Teams-dropped SharePoint file reference. */
 type SharePointFileItemKey = [unknown, string, string, string | number];
 
+/** Checks whether a value is a non-null, non-array object. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Reads the SharePoint REST `results` collection when it is present. */
 function readResults(value: unknown): unknown[] | undefined {
   const record = isRecord(value) ? value : undefined;
   return Array.isArray(record?.["results"]) ? record["results"] : undefined;
 }
 
+/** Validates that a search result is an object with an optional safe-integer ID. */
 function isSharepointChoiceSearchResult(value: unknown): value is SharepointChoiceSearchResult {
   return (
     isRecord(value) &&
@@ -101,20 +110,24 @@ function isSharepointChoiceSearchResult(value: unknown): value is SharepointChoi
   );
 }
 
+/** Validates every entry in a search result collection. */
 function isSharepointChoiceSearchResults(value: unknown): value is SharepointChoiceSearchResult[] {
   return Array.isArray(value) && value.every(isSharepointChoiceSearchResult);
 }
 
+/** Replaces a field value with a SharePoint-style `results` collection. */
 function setResults(form: SharepointChoiceForm, field: string, results: unknown[]): void {
   const record = isRecord(form[field]) ? form[field] : {};
   record["results"] = results;
   form[field] = record;
 }
 
+/** Checks the filename property required to treat a value as an attachment. */
 function isSharepointChoiceAttachment(value: unknown): value is SharepointChoiceAttachment {
   return isRecord(value) && typeof value["FileName"] === "string";
 }
 
+/** Validates the user fields consumed by this component. */
 function isSharepointChoiceUser(value: unknown): value is SharepointChoiceUser {
   return (
     isRecord(value) &&
@@ -125,6 +138,10 @@ function isSharepointChoiceUser(value: unknown): value is SharepointChoiceUser {
   );
 }
 
+/**
+ * Converts SharePoint people-picker entities to the component's user shape.
+ * Invalid response structures throw; entries without email and administrative accounts are skipped.
+ */
 function normalizePeoplePickerResults(value: unknown): SharepointChoiceUser[] {
   if (!Array.isArray(value)) throw new TypeError("The SharePoint people search response must be an array.");
 
@@ -156,6 +173,7 @@ function normalizePeoplePickerResults(value: unknown): SharepointChoiceUser[] {
   return users;
 }
 
+/** Validates and returns search result objects, throwing for an unexpected response. */
 function normalizeSearchResults(value: unknown): SharepointChoiceSearchResult[] {
   if (!isSharepointChoiceSearchResults(value)) {
     throw new TypeError("The search response must be an array of result objects with numeric IDs.");
@@ -163,12 +181,14 @@ function normalizeSearchResults(value: unknown): SharepointChoiceSearchResult[] 
   return value;
 }
 
+/** Checks whether a Graph response contains the attachment fields used by Outlook import. */
 function isOutlookAttachmentResponse(value: unknown): value is OutlookAttachmentResponse {
   return (
     isRecord(value) && typeof value["contentBytes"] === "string" && typeof value["lastModifiedDateTime"] === "string"
   );
 }
 
+/** Checks the expanded file properties required for a SharePoint file import. */
 function isSharePointFileListItem(value: unknown): value is SharePointFileListItem {
   const file = isRecord(value) ? value["File"] : undefined;
   return (
@@ -180,17 +200,29 @@ function isSharePointFileListItem(value: unknown): value is SharePointFileListIt
   );
 }
 
+/**
+ * Parses serialized drag-transfer data, returning `undefined` when the format is absent.
+ * Invalid JSON is propagated as a parse error.
+ */
 function readTransferData(transfer: DataTransfer, format: string): unknown {
   const serializedData = transfer.getData(format);
   return serializedData ? (JSON.parse(serializedData) as unknown) : undefined;
 }
 
+/** Converts text or byte attachment content to an ArrayBuffer, returning buffer inputs as-is. */
 function attachmentContentBuffer(content: ArrayBuffer | Uint8Array | string): ArrayBuffer {
   if (content instanceof ArrayBuffer) return content;
   if (content instanceof Uint8Array) return Uint8Array.from(content).buffer;
   return new TextEncoder().encode(content).buffer;
 }
 
+/**
+ * Renders and edits one SharePoint list field against a mutable form object.
+ *
+ * Field metadata comes from `spec` with `override` taking precedence. Changes
+ * mutate the form, emit `change`, and notify other instances sharing the form;
+ * field validity and interaction state are emitted separately by `stateChange`.
+ */
 @Component({
   selector: "app-choice",
   templateUrl: "./sharepoint-choice.component.html",
@@ -211,17 +243,20 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   private static readonly maxFileSizeBytes = 512 * 1024 * 1024;
   private static readonly maxExtractionDepth = 8;
 
+  /** Human-readable label for the maximum accepted attachment size. */
   private get maxFileSizeLabel(): string {
     return this.fileSize(SharepointChoiceComponent.maxFileSizeBytes);
   }
 
+  /** Returns the Office.js API when the component is running in an add-in host. */
   private get officeApi(): typeof Office | undefined {
     return (window as SharepointChoiceWindow).Office;
   }
 
-  // form object to bind to
-  // not using field direct as simple objects are clones not references
-  // not using ngModel as it requires extra boilerplate such as ngModel=form['field'] spec=spec['field'] etc for each field
+  /**
+   * Mutable SharePoint form object to edit. The setter validates the object,
+   * initializes the selected field, refreshes lookup labels, and resets cached attachments.
+   */
   @Input() set form(value: SharepointChoiceForm) {
     if (!isRecord(value)) throw new TypeError("The choice form must be an object.");
     if (this._form !== value) this.resetEditState();
@@ -236,8 +271,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
   private _form!: SharepointChoiceForm;
 
-  // specification of the list fields
-  // as spec must match datatype and form data for successful save then tie all of these together by this.field not separately
+  /**
+   * List field metadata keyed by internal name. Metadata is selected using `field`;
+   * it should match the form's data shape for successful SharePoint saves.
+   */
   @Input() set spec(value: SharepointChoiceList | undefined) {
     this._spec = value;
     this.initializeField();
@@ -250,8 +287,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
   private _spec?: SharepointChoiceList;
 
-  // manually override any spec above
-  // prefer send as string as passing object kills large form performance
+  /**
+   * Optional metadata override applied before the matching entry in `spec`.
+   * A string is parsed as JSON; malformed JSON throws from the input setter.
+   */
   @Input() set override(value: string | SharepointChoiceField | undefined) {
     // if override passed in, make sure its an object else convert
     if (value) this._override = typeof value === "string" ? JSON.parse(value) : value;
@@ -266,6 +305,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
   private _override?: SharepointChoiceField;
 
+  /** Disables editing and updates field-state reporting. */
   @Input() set disabled(value: boolean) {
     // get disabled state from outside
     if (this._disabled === value) return;
@@ -273,20 +313,27 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
     this.scheduleEditState();
   }
+  /** Returns whether the field is currently disabled. */
   get disabled(): boolean {
     return this._disabled;
   }
   private _disabled: boolean = false;
 
+  /** Optional prior form snapshots used by the template's version display. */
   @Input() set versions(value: SharepointChoiceForm[] | undefined) {
     this._versions = value;
     this.chRef.markForCheck();
   }
+  /** Returns the optional version snapshots. */
   get versions(): SharepointChoiceForm[] | undefined {
     return this._versions;
   }
   private _versions?: SharepointChoiceForm[];
 
+  /**
+   * External refresh token. A changed value resets interaction state, invalidates
+   * attachment caches, and forces field reinitialization.
+   */
   @Input() set refreshKey(value: unknown) {
     if (this._refreshKey !== value) this.resetEditState();
     this._refreshKey = value;
@@ -296,13 +343,16 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
     this.scheduleEditState();
   }
+  /** Returns the current external refresh token. */
   get refreshKey(): unknown {
     return this._refreshKey;
   }
   private _refreshKey?: unknown;
 
-  @Input() prefix: string = ""; // prefix name attributes for uniqness, usefull for nesting
+  /** Prefix for generated form-control names, useful when fields are nested. */
+  @Input() prefix: string = "";
 
+  /** Internal name of the form field to render and edit. */
   @Input() set field(value: string) {
     if (this._field !== value) this.resetEditState();
     this._field = value;
@@ -311,37 +361,50 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
     this.scheduleEditState();
   }
+  /** Returns the internal name of the selected field. */
   get field(): string {
     return this._field;
   }
   private _field!: string;
 
-  // could also input hidden rather than elRef but that doesnt pick up non angular html hidden or parent hidden
-  @Output() change = new EventEmitter<SharepointChoiceChangeEvent>(); // emit changes to parent through (change) binding
+  /**
+   * Emits the changed field, value, and component host. Picker changes use the
+   * `${field}Id` key; SharePoint multi-value wrappers are emitted as their results array.
+   */
+  @Output() change = new EventEmitter<SharepointChoiceChangeEvent>();
+  /**
+   * Emits field dirty/touched, validity, disabled, pending, and error state after
+   * view initialization; identical consecutive states are suppressed.
+   */
   @Output() stateChange = new EventEmitter<SharepointChoiceFieldStateEvent>();
 
   @ViewChildren(NgModel) private ngModels!: QueryList<NgModel>;
 
+  /** Text-field configuration, including optional search/select callbacks. */
   @Input() set text(value: SharepointChoiceTextOptions | undefined) {
     this._text = value || {};
     this.initializeField();
     this.chRef.markForCheck();
     this.scheduleEditState();
   }
+  /** Returns text-field configuration, defaulting to an empty options object. */
   get text(): SharepointChoiceTextOptions {
     return this._text;
   }
   private _text: SharepointChoiceTextOptions = {};
 
+  /** Choice-field configuration, including choice filtering. */
   @Input() set select(value: SharepointChoiceSelectOptions | undefined) {
     this._select = value || {};
     this.chRef.markForCheck();
   }
+  /** Returns choice-field configuration, defaulting to an empty options object. */
   get select(): SharepointChoiceSelectOptions {
     return this._select;
   }
   private _select: SharepointChoiceSelectOptions = {};
 
+  /** Attachment-field configuration, including filtering, extraction, and display options. */
   @Input() set file(value: SharepointChoiceFileOptions | undefined) {
     this._file = value || {};
     this.invalidateAttachmentCache();
@@ -349,15 +412,18 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
     this.scheduleEditState();
   }
+  /** Returns attachment-field configuration, defaulting to an empty options object. */
   get file(): SharepointChoiceFileOptions {
     return this._file;
   }
   private _file: SharepointChoiceFileOptions = {};
 
+  /** Whether the field's tooltip is currently shown. */
   tooltip?: boolean;
 
+  /** Rich-text editor instance, created for rich-text Note fields. */
   editor?: Editor;
-  // rtf menu items
+  /** Toolbar definition used by the rich-text editor. */
   toolbar: Toolbar = [
     ["text_color", "background_color"],
     ["bold", "italic", "underline", "strike"],
@@ -368,8 +434,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     ["align_left", "align_center", "align_right", "align_justify"],
   ];
 
+  /** True while an enabled attachment field is being hovered by a drag operation. */
   filesOver?: boolean;
 
+  /** Office add-in host, loading state, and any user-facing import alert. */
   office: {
     // type of office addin
     type: string | null;
@@ -379,15 +447,21 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     alert?: string;
   } = { type: null, loading: false };
 
-  // varies based on the search source therefore not explicitly defined
+  /** Current suggestions from a configured search source or SharePoint lookup. */
   results: SharepointChoiceSearchResult[] = [];
+  /** Selected suggestion index, or `-1` when none is selected. */
   pos: number = -1;
+  /** Attachment sort key, optionally prefixed with `+` or `-` for direction. */
   sort?: string;
+  /** Current lookup/search/filter text used by field templates. */
   otherText: string = "";
+  /** Resolved labels for the selected multi-lookup IDs. */
   lookupLabels: SharepointChoiceLookupLabel[] = [];
 
+  /** Current people-picker search suggestions. */
   users: SharepointChoiceUser[] = [];
 
+  /** Set after version comparison details have been requested by the template. */
   versionsDisplayed?: boolean;
 
   private textKey?: Subject<string>;
@@ -437,6 +511,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   private static nextInstanceId = 1;
   private readonly instanceId = SharepointChoiceComponent.nextInstanceId++;
 
+  /**
+   * Creates the field component with its host element, change detector, refresh bus,
+   * and centralized error handler.
+   */
   public constructor(
     private elRef: ElementRef,
     private chRef: ChangeDetectorRef,
@@ -444,7 +522,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     private errorHandler: ErrorHandler,
   ) {}
 
-  // on init, destroy
+  /** Initializes the host field and subscribes to refreshes for shared form/spec objects. */
   public ngOnInit(): void {
     this.elRef.nativeElement.setAttribute("field", this.field);
     this.initializeField();
@@ -461,6 +539,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
+  /** Subscribes to rendered control status changes so state events reflect validation. */
   public ngAfterViewInit(): void {
     this.viewInitialized = true;
     const subscribeControls = () => {
@@ -477,6 +556,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     subscribeControls();
   }
 
+  /** Cancels subscriptions and pending searches, and destroys the rich-text editor. */
   public ngOnDestroy(): void {
     this.destroyed = true;
     this.textSearchRequestId++;
@@ -491,6 +571,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   @HostListener("input", ["$event"])
+  /** Marks ordinary field edits dirty; ignores search controls and picker-managed fields. */
   private onFieldInput(event: Event): void {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
@@ -506,6 +587,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   @HostListener("focusout", ["$event"])
+  /** Marks a contained form control touched when focus leaves it. */
   private onFieldFocusOut(event: FocusEvent): void {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
@@ -517,6 +599,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   @HostListener("click", ["$event"])
+  /** Marks a contained form control touched when clicked. */
   private onFieldClick(event: MouseEvent): void {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
@@ -527,6 +610,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.emitEditState();
   }
 
+  /** Clears dirty/touched flags and schedules a fresh field-state event. */
   private resetEditState(): void {
     this.editDirty = false;
     this.editTouched = false;
@@ -534,6 +618,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.scheduleEditState();
   }
 
+  /** Queues one microtask to report state after the view has been initialized. */
   private scheduleEditState(): void {
     if (!this.viewInitialized || this.stateReportQueued || this.destroyed) return;
     this.stateReportQueued = true;
@@ -543,6 +628,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
+  /** Combines Angular and native validity, deduplicates unchanged state, then emits it. */
   private emitEditState(): void {
     if (!this.viewInitialized || this.destroyed) return;
 
@@ -599,6 +685,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.stateChange.emit({ field: this.field, state });
   }
 
+  /**
+   * Normalizes the bound value for the current SharePoint field type and creates
+   * the relevant editor/search subscriptions. `force` reapplies initialization defaults.
+   * @param force Reinitialize even when the form and field identities are unchanged.
+   */
   private initializeField(force: boolean = false): void {
     const form = this._form;
     const field = this._field;
@@ -696,6 +787,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
+  /** Reads a pasted image file as a data URL for insertion into the rich-text editor. */
   private fileToDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -709,6 +801,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
+  /** Handles pasted raster images, rejecting oversized files and inserting accepted images. */
   private createClipboardImagePlugin(): Plugin {
     return new Plugin({
       props: {
@@ -769,6 +862,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
+  /** Drops the derived attachment list so it is recalculated from current values/options. */
   private invalidateAttachmentCache(): void {
     this.attachmentCache = undefined;
   }
@@ -777,13 +871,13 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   Common parts between multiple field types or minimal functions
   */
 
-  // show or hide tooltips
+  /** Updates tooltip visibility and marks the OnPush view for checking. */
   private showHideTooltip(show: boolean): void {
     this.tooltip = show;
     this.chRef.markForCheck();
   }
 
-  // are there different field version values shown
+  /** Marks version details as displayed and returns an empty template string. */
   private versionsToggle(): string {
     if (!this.versionsDisplayed) {
       this.versionsDisplayed = true;
@@ -792,7 +886,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return "";
   }
 
-  // show numbers using locale separators without forcing trailing zeros
+  /** Formats the current numeric value for the requested locale without forced trailing zeros. */
   private niceNumber(bcp47: string | undefined = undefined): string {
     const value = this.form[this.field];
     if ((typeof value !== "number" && typeof value !== "string") || value === "") return "";
@@ -805,6 +899,12 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }).format(numericValue);
   }
 
+  /**
+   * Parses a localized number, clamps it to metadata bounds, updates the form,
+   * and emits the resulting change. Empty or unparsable input is stored as `null`.
+   * @param inputValue Text entered by the user.
+   * @param bcp47 Locale tag used to interpret separators and localized digits.
+   */
   private numberSet(inputValue: string | undefined, bcp47: string | undefined = undefined): void {
     if (!inputValue) {
       this.form[this.field] = null;
@@ -861,16 +961,19 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
+  /** Stores the date value and emits the standard field-change notifications. */
   private dateSet(value: Date | string | null): void {
     this.form[this.field] = value;
 
     this.changed();
   }
 
+  /** Maps a SharePoint locale ID to a BCP 47 tag, falling back to `en-US`. */
   private lcidToBcp47(lcid: number): string {
     return LCID_TO_BCP47[lcid] || "en-US";
   }
 
+  /** Returns the locale's narrow currency symbol, defaulting to USD when unmapped. */
   private symbol(bcp47: string): string {
     const regionCode = bcp47.split("-").findLast((part) => /^[A-Z]{2}$/.test(part));
     const currency = regionCode ? CURRENCY_BY_REGION[regionCode] || "USD" : "USD";
@@ -882,34 +985,40 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return formatter.formatToParts(0).find((part) => part.type == "currency")?.value || currency;
   }
 
+  /** Builds a permissive localized-number validation pattern for the specified locale. */
   private pattern(bcp47: string | undefined = undefined): string {
     if (new Intl.NumberFormat(bcp47).formatToParts(12345.6).find((part) => part.type === "decimal")?.value === ",")
       return "-{0,1}[0-9\. ']*,{0,1}[0-9\. ']*";
     return "-{0,1}[0-9, ']*\.{0,1}[0-9, ']*";
   }
 
-  // field required based on spec but required is not needed for hidden/disabled items
+  /** Returns true only for required fields that are enabled and effectively visible. */
   private required(): boolean {
     if (this.disabled || this.isEffectivelyHidden() || !this.get("Required")) return false;
     return true;
   }
 
+  /** Builds this component's unique accessible label ID. */
   private get accessibilityLabelId(): string {
     return `${this.accessibilityId}-label`;
   }
 
+  /** Builds this component's unique accessible description ID. */
   private get accessibilityDescriptionId(): string {
     return `${this.accessibilityId}-description`;
   }
 
+  /** Builds this component's unique suggestion-list ID. */
   private get suggestionsId(): string {
     return `${this.accessibilityId}-suggestions`;
   }
 
+  /** Builds the ID of an individual suggestion row. */
   private suggestionId(index: number): string {
     return `${this.suggestionsId}-${index}`;
   }
 
+  /** Checks this host and its ancestors for hidden state or non-visible CSS. */
   private isEffectivelyHidden(): boolean {
     let currentElement: HTMLElement | null = this.elRef.nativeElement;
     while (currentElement) {
@@ -921,7 +1030,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return false;
   }
 
-  // get outcomes of non standard fields into a plain text field for [required] to be triggered automatically
+  /** Converts picker, attachment, or ordinary field values to a required-validator string. */
   private validator(type?: string): string {
     switch (type) {
       case "User":
@@ -937,6 +1046,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
+  /** Returns whether both coordinates in the current geolocation value are populated. */
   private hasGeolocationValue(): boolean {
     const locationValue = this.form[this.field];
     const location = isRecord(locationValue) ? locationValue : undefined;
@@ -952,13 +1062,14 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     );
   }
 
+  /** Builds a Bing Maps URL from the current latitude and longitude, if available. */
   private geolocationHref(): string {
     const locationValue = this.form[this.field];
     const location = isRecord(locationValue) ? locationValue : undefined;
     return `https://www.bing.com/maps/sharing?cp=${location?.["Latitude"] ?? ""}%7E${location?.["Longitude"] ?? ""}&lvl=17.5&webglerror=a`;
   }
 
-  // max length character countdown
+  /** Returns the remaining character count using field metadata or the supplied fallback. */
   private remaining(max?: number): number {
     const maxLength = this.get("MaxLength");
     // no max limit in field spec or because of field type then use a number bigger than any remaining() >= ... values
@@ -967,30 +1078,36 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return (maxLength ?? max ?? 255) - (typeof value === "string" ? value.length : 0);
   }
 
+  /** Returns a SharePoint-style `results` array, or an empty array when absent. */
   private templateResults(field: string): unknown[] {
     return readResults(this.form[field]) ?? [];
   }
 
+  /** Returns a primitive/date value suitable for a template date control. */
   private templateDateValue(field: string): string | number | Date | null {
     const value = this.form[field];
     return typeof value === "string" || typeof value === "number" || value instanceof Date ? value : null;
   }
 
+  /** Reads an object property as a string, returning an empty string for unsupported values. */
   private templateObjectString(field: string, property: string): string {
     const value = isRecord(this.form[field]) ? this.form[field][property] : undefined;
     return typeof value === "string" || typeof value === "number" ? String(value) : "";
   }
 
+  /** Sets an object-valued form property, creating the containing object if needed. */
   private setTemplateObjectString(field: string, property: string, value: string): void {
     const record = isRecord(this.form[field]) ? this.form[field] : {};
     record[property] = value;
     this.form[field] = record;
   }
 
+  /** Tests whether an object field has a truthy value. */
   private templateHasValue(form: object, field: string): boolean {
     return isRecord(form) && Boolean(form[field]);
   }
 
+  /** Converts a supported scalar, date, or `results` collection to a template value. */
   private templateValue(field: string): string | number | boolean {
     const value = this.form[field];
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
@@ -999,6 +1116,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return results ? results.map((item) => String(item)).join(", ") : "";
   }
 
+  /** Parses one safe integer user ID from a scalar form value. */
   private templateUserId(field: string): number | undefined {
     const value = this.form[field];
     if (typeof value === "number" && Number.isSafeInteger(value)) return value;
@@ -1009,23 +1127,27 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return undefined;
   }
 
+  /** Returns only safe integer IDs from a SharePoint-style results collection. */
   private templateUserIds(field: string): number[] {
     return (readResults(this.form[field]) ?? []).filter(
       (value): value is number => typeof value === "number" && Number.isSafeInteger(value),
     );
   }
 
+  /** Returns a version's Created value when it can be represented by the template. */
   private templateVersionDate(version: SharepointChoiceForm): string | number | Date | null {
     const value = version["Created"];
     return typeof value === "string" || typeof value === "number" || value instanceof Date ? value : null;
   }
 
+  /** Extracts the display name from a version's expanded Editor lookup value. */
   private templateVersionEditor(version: SharepointChoiceForm): string {
     const editor = isRecord(version["Editor"]) ? version["Editor"] : undefined;
     const value = editor?.["LookupValue"];
     return typeof value === "string" || typeof value === "number" ? String(value) : "";
   }
 
+  /** Reports a changed version value only when the current value is non-empty. */
   private templateVersionChanged(
     current: SharepointChoiceForm,
     previous: SharepointChoiceForm,
@@ -1035,7 +1157,12 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return value !== previous[field] && (Boolean(value) || (value != null && String(value).length > 0));
   }
 
-  // gets the required field properties and/or any overrides to determine which field type etc to display
+  /**
+   * Reads field metadata, preferring the override to the selected list specification.
+   * Supplies defaults for choices/title/date bounds and unwraps SharePoint `results` values.
+   * @param propertyName Metadata property to retrieve.
+   * @returns The property value in its template-friendly form.
+   */
   private get(propertyName: "TypeAsString"): SharepointChoiceField["TypeAsString"];
   private get(propertyName: "Choices"): string[];
   private get(propertyName: "Required" | "ReadOnlyField" | "RichText" | "AppendOnly"): boolean | undefined;
@@ -1074,6 +1201,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
 
   // any field changes trigger for relevant updates
+  /** Emits the current field value, broadcasts shared-object refresh, and schedules detection. */
   private changed(): void {
     this.editDirty = true;
     this.emitEditState();
@@ -1108,7 +1236,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
-  // on multi select, not using ctrl key
+  /** Toggles the clicked multi-choice option and emits an updated results collection. */
   private changedM(event: Event): void {
     event.stopPropagation();
     this.editTouched = true;
@@ -1153,7 +1281,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
-  // append only changes needs 1 way bind to form
+  /** Stores the append-only input value and emits the standard field change. */
   private changedA(event: Event): void {
     this.form[this.field] = event.target ? (event.target as HTMLInputElement).value : event;
 
@@ -1164,6 +1292,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   Common parts between text fields
   */
 
+  /** Handles text-picker keyboard navigation, selection, and debounced search input. */
   private async onUpText(pressedKey: string | undefined): Promise<void> {
     if (!this.textKey) return;
 
@@ -1190,6 +1319,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
   }
 
+  /**
+   * Searches the configured text source or SharePoint lookup list and ignores stale responses.
+   * Lookup queries are limited to ten matches; failures clear suggestions and go to the error handler.
+   * @param searchText Current non-empty search string.
+   */
   private async onUpTextSearch(searchText: string): Promise<void> {
     const requestId = ++this.textSearchRequestId;
     try {
@@ -1227,6 +1361,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
+  /** Applies a selected/cleared lookup or configured text-search result to the form. */
   private async selectedText(selectedResult: SharepointChoiceSearchResult | null): Promise<void> {
     this.textSearchRequestId++;
     const fieldType = this.get("TypeAsString");
@@ -1255,6 +1390,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
+  /**
+   * Resolves current lookup IDs to labels, applying results only if the IDs and form
+   * are still current. SharePoint request failures are forwarded to the error handler.
+   */
   private async lookupLabel(): Promise<void> {
     const requestId = ++this.lookupLabelRequestId;
     if (!this._form || !this.field) return;
@@ -1316,6 +1455,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
+  /** Sets a lookup ID and display label; multi-lookups append unique IDs without emitting. */
   private setLookupValue(lookupId: number | null | undefined, lookupLabel: string): void {
     if (this.get("TypeAsString") == "LookupMulti") {
       if (lookupId == null) return;
@@ -1333,6 +1473,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.form[this.field + "Id"] = lookupId;
   }
 
+  /** Updates lookup search text and clears suggestions from the preceding query. */
   private setLookupSearchText(value: string): void {
     this.otherText = value;
     this.textSearchRequestId++;
@@ -1341,6 +1482,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
   }
 
+  /** Removes a selected lookup ID and label, then emits the field change. */
   private removeLookup(lookupId: number): void {
     const idField = this.form[this.field + "Id"];
     const results = readResults(idField);
@@ -1358,12 +1500,12 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   Common parts between choice fields
   */
 
-  // many choices render bigger box
+  /** Chooses the larger multi-choice layout when there are more than ten options. */
   private multiLargeorSmall(choices: string[] = this.choices()): string {
     return choices.length > 10 ? "multilarge" : "multismall";
   }
 
-  // choices need filtering
+  /** Applies configured and built-in filtering to the field's choice options. */
   private choices(): string[] {
     const choices = this.get("Choices");
     // use any provided filter, pass in the form for context or specific filters but not the remainder of this object
@@ -1388,14 +1530,14 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     });
   }
 
-  // selected field option not in available choices, i.e. other
+  /** Tests whether the current value is represented among the available choices. */
   private inChoices(choices: string[]): boolean {
     const value = this.form[this.field];
     if (!value) return true;
     return typeof value === "string" && choices.includes(value);
   }
 
-  // on single selection change
+  /** Stores a single selected choice and emits the standard field change. */
   private selChangeS(value: string): void {
     this.form[this.field] = value;
 
@@ -1406,7 +1548,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   Common parts between file upload field types
   */
 
-  // files post filtering
+  /**
+   * Returns attachments after archive, document-type, and text filtering and sorting.
+   * The derived list is cached until its source, options, or filter/sort state changes.
+   */
   private attachments(): SharepointChoiceAttachment[] {
     const source = this.attachmentResults();
 
@@ -1467,6 +1612,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return value;
   }
 
+  /** Validates and returns the raw attachment collection from the current form field. */
   private attachmentResults(): SharepointChoiceAttachment[] {
     const results = readResults(this.form[this.field]);
     if (!results) return [];
@@ -1476,20 +1622,24 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return results;
   }
 
+  /** Prevents Enter from submitting the surrounding form. */
   private enterKey(event: Event): void {
     event.preventDefault();
   }
 
+  /** Makes an internal field name more readable by expanding SharePoint spaces/camel case. */
   private friendlyName(name?: string): string {
     if (!name) return "";
     return name.replace(/_x0020_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
   }
 
+  /** Returns whether any attachment is currently checked. */
   private hasChecked(): boolean {
     // check if there are any files that have been checked
     return this.attachmentResults().some((attachment) => attachment.Checked);
   }
 
+  /** Applies the selected document type to checked attachments, clears checks, and emits. */
   private setClasses(event: Event): void {
     const selectElement = event.target as HTMLSelectElement;
     // set the class of the file
@@ -1505,6 +1655,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
+  /** Cycles the selected attachment sort field through descending, ascending, and off. */
   private changeSort(field?: string): void {
     if (!field) return;
     if (this.sort == "-" + field) {
@@ -1517,6 +1668,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.invalidateAttachmentCache();
   }
 
+  /** Returns metadata keys available for attachment properties, excluding configured fields. */
   private additionalKeys(fieldSpecs?: SharepointChoiceList): Array<string> {
     // get keys of object
     if (!fieldSpecs || typeof fieldSpecs != "object" || this.field == "Attachments") return [];
@@ -1525,6 +1677,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     );
   }
 
+  /** Returns configured metadata for an attachment property or generates and caches a basic spec. */
   private loadOrGenerateSpec(field?: string, type?: SharepointChoiceField["TypeAsString"]): SharepointChoiceList {
     if (!field) return {};
 
@@ -1546,6 +1699,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return value;
   }
 
+  /** Returns configured or currently used document types for attachment filtering. */
   private usedTypes(): Array<string> {
     const configuredTypes = this.file?.doctypes || [];
     if (!this.file?.doctype || !readResults(this.form[this.field])) return [...new Set(configuredTypes)];
@@ -1562,10 +1716,12 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return [...attachmentTypes].sort();
   }
 
+  /** Opens the attachment URL in a new browser tab, requesting SharePoint web view. */
   private newTab(attachment: SharepointChoiceAttachment, _event: Event): void {
     window.open(`${attachment.ServerRelativeUrl || "#"}?Web=1`, "_blank");
   }
 
+  /** Computes an inline width from the longest configured document-type label. */
   private width(): string {
     let maxDoctypeLength = 0;
     if (this.file?.doctypes)
@@ -1580,6 +1736,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return `width: ${maxDoctypeLength}ch`;
   }
 
+  /** Formats a non-negative byte count using binary units, or returns empty text if invalid. */
   private fileSize(fileLength?: number | null): string {
     if (fileLength == null || !isFinite(fileLength) || fileLength < 0) return "";
 
@@ -1596,6 +1753,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return `${formattedValue.toFixed(decimalPlaces).replace(/\.0$/, "")} ${units[unitIndex]}`;
   }
 
+  /**
+   * Removes a not-yet-uploaded item or marks an uploaded item deleted/archived.
+   * Permanent deletion can prompt for confirmation outside Office add-ins.
+   */
   private async delete(attachment?: SharepointChoiceAttachment, deletePermanently: boolean = false) {
     if (!attachment) return;
     if (!attachment.ServerRelativeUrl) {
@@ -1625,7 +1786,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
-  // add attachment to array
+  /**
+   * Reads selected files and appends valid files to the form attachment collection.
+   * Oversized/read failures are shown in one alert and then thrown as a combined message.
+   * @param inputFile File input or drag transfer containing files.
+   */
   private async add(inputFile: HTMLInputElement | DataTransfer) {
     if (!inputFile.files?.length) return;
 
@@ -1687,7 +1852,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
-  // gets a drag and drop new outlook item which includes ids not file data and adds to the files array
+  /**
+   * Imports dropped Outlook messages/attachments and Teams SharePoint files using their drag formats.
+   * Individual retrieval errors are accumulated, alerted, and thrown after processing available items.
+   */
   private async outlook(transfer: DataTransfer): Promise<void> {
     const sharepointUtils = new SharepointChoiceUtils();
     const errors: string[] = [];
@@ -1869,6 +2037,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
+  /**
+   * Detects an Office add-in host and loads Office.js once. After initialization,
+   * replaces native alerts with the component alert and auto-approves confirm prompts.
+   */
   private officeAddin(): void {
     // dont double load the script
     if (document.getElementById("officejs") || this.officeApi) return;
@@ -1933,7 +2105,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     );
   }
 
-  // import from office addin selection or document panel
+  /** Imports selected Outlook messages from the Office add-in into the attachment field. */
   private async importOutlook(): Promise<void> {
     const office = this.officeApi;
     if (!office) return;
@@ -1970,6 +2142,13 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
+  /**
+   * Retrieves the selected Office mail items as EML attachments.
+   * @param office Office.js host API.
+   * @param targetMailbox Shared mailbox address, or `null` to use the current user.
+   * @param sharepointUtils SharePoint/Graph request helper.
+   * @throws An error containing per-message retrieval failures.
+   */
   getMailItem = async (
     office: typeof Office,
     targetMailbox: string | null,
@@ -2011,7 +2190,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     if (errors.length) throw new Error(errors.join("\n"));
   };
 
-  // import from office addin selection or document panel
+  /** Reads the open Office document in slices and appends it to the attachment field. */
   private importOffice() {
     const office = this.officeApi;
     if (!office) return;
@@ -2126,6 +2305,15 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
+  /**
+   * Adds named binary content to the attachment collection, generating a unique safe filename.
+   * When configured, recursively extracts ZIP, MSG, and EML contents up to the depth limit.
+   * @param fileName Suggested filename; a generated `.bin` name is used when absent.
+   * @param data File bytes, subject to the component's maximum-size limit.
+   * @param results Attachment collection to mutate.
+   * @param description Optional note stored in the configured notes property.
+   * @param depth Current extraction nesting depth.
+   */
   private async appendFile(
     fileName: string | null | undefined,
     data: ArrayBuffer,
@@ -2194,7 +2382,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
-  // extract zip files and append to results
+  /**
+   * Extracts files from a ZIP archive and appends each supported file to the collection.
+   * Extraction problems are reported as warnings; returns whether extraction had no failures.
+   */
   private async zips(data: ArrayBuffer, results: SharepointChoiceAttachment[], sourceFile: string, depth: number = 0) {
     const errors: string[] = [];
     let extractionFailures = 0;
@@ -2256,7 +2447,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return extractionFailures == 0;
   }
 
-  // extract and append msg email attachments to results
+  /** Extracts visible attachments from an MSG email and appends them with the message date. */
   private async msgs(data: ArrayBuffer, results: SharepointChoiceAttachment[], sourceFile: string, depth: number = 0) {
     const errors: string[] = [];
 
@@ -2302,7 +2493,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
-  // extract and append eml email attachments to results
+  /** Extracts non-inline attachments from an EML email and appends them with the message date. */
   private async emls(data: ArrayBuffer, results: SharepointChoiceAttachment[], sourceFile: string, depth: number = 0) {
     const errors: string[] = [];
 
@@ -2346,7 +2537,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
   }
 
-  // dragging and dropping, hover
+  /** Prevents an enabled attachment drag-over and displays its hover state. */
   private over(event: DragEvent) {
     if (this.disabled) return;
     event.preventDefault();
@@ -2355,7 +2546,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
   }
 
-  // dragging and dropping, unhover
+  /** Clears the enabled attachment drag-hover state. */
   private leave(event: DragEvent) {
     if (this.disabled) return;
     event.preventDefault();
@@ -2364,7 +2555,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
   }
 
-  // dragging and dropping, drop
+  /** Imports dropped files or Outlook/Teams transfer items; always clears hover state. */
   private async drop(event: DragEvent) {
     if (!event) return;
     if (this.disabled) return;
@@ -2394,7 +2585,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   Common parts between user field types
   */
 
-  // select user
+  /** Ensures a selected person exists in SharePoint, stores their ID, and emits the change. */
   private async selectedUser(selectedUser: SharepointChoiceUser | null): Promise<void> {
     this.userSearchRequestId++;
     if (
@@ -2436,7 +2627,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
-  // load list data only has IDs so expand the object
+  /**
+   * Returns a cached person's display name or starts an asynchronous SharePoint lookup.
+   * Failed lookups are reported and retried only after a five-second delay.
+   * @param user SharePoint user ID to resolve.
+   */
   private displayUser(user?: number): string {
     if (!user || user <= 0) return "";
 
@@ -2486,7 +2681,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return "";
   }
 
-  // removes a user
+  /** Removes one selected user, or clears a single-user field, then emits the change. */
   private removeUser(userId: number | null): void {
     if (!userId) {
       this.form[this.field + "Id"] = null;
@@ -2504,7 +2699,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.changed();
   }
 
-  // trigger user search
+  /** Handles people-picker keyboard navigation, selection, and minimum-length search input. */
   private onUpUser(pressedKey: string | undefined): void {
     if (pressedKey == "ArrowDown") {
       if (this.pos < this.users.length - 1) this.pos++;
@@ -2525,6 +2720,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
   }
 
+  /** Queries SharePoint people search for up to ten matching users and ignores stale responses. */
   private async onUpUserSearch(searchText: string): Promise<void> {
     if (!searchText) return;
     const requestId = ++this.userSearchRequestId;

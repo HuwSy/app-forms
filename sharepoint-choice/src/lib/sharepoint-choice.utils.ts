@@ -30,29 +30,44 @@ import {
 } from "./sharepoint-choice.models";
 
 interface InlineImageUpload {
+  /** Rich-text field containing the image. */
   field: string;
+  /** Generated attachment name used for the upload. */
   fileName: string;
+  /** Decoded image contents. */
   data: ArrayBuffer;
+  /** Temporary source URL replaced with the uploaded attachment URL. */
   placeholder: string;
 }
 
 interface InlineImageExtraction {
+  /** Valid inline images extracted from the form. */
   uploads: InlineImageUpload[];
+  /** Rich-text values with image placeholders, keyed by field name. */
   htmlByField: Map<string, string>;
+  /** Number of pasted images omitted for exceeding the size limit. */
   oversizedCount: number;
 }
 
 interface SharePointPageContextInfo {
+  /** Absolute URL of the current SharePoint web. */
   webAbsoluteUrl?: string;
+  /** Current user's login name. */
   userLoginName?: string;
+  /** Current user's display name. */
   userDisplayName?: string;
+  /** Current user's email address. */
   userEmail?: string;
+  /** Current user's SharePoint ID. */
   userId?: number;
+  /** Title of the current SharePoint web. */
   webTitle?: string;
 }
 
 interface SharePointChoiceWindow extends Window {
+  /** SharePoint page context when the host page exposes it. */
   _spPageContextInfo?: SharePointPageContextInfo;
+  /** Office host capability information used to detect nested app authentication. */
   Office?: {
     context?: {
       requirements?: {
@@ -63,48 +78,83 @@ interface SharePointChoiceWindow extends Window {
 }
 
 interface SharePointSecurable {
+  /** Gets the current user's effective permission bitmask for a SharePoint object. */
   getCurrentUserEffectivePermissions(): Promise<{ Low: number; High: number }>;
 }
 
 interface SharePointVersionChange {
+  /** Internal name of the changed field. */
   field: string;
+  /** Field value in the preceding version, or `null` for the first version. */
   from: unknown;
+  /** Field value in this version. */
   to: unknown;
 }
 
 interface SharePointItemVersion extends SharepointChoiceForm {
+  /** Version creation timestamp returned by SharePoint. */
   Created: string;
+  /** Version modification timestamp returned by SharePoint. */
   Modified: string;
+  /** Differences from the preceding version, populated by this module. */
   ChangedFields?: SharePointVersionChange[];
 }
 
+/**
+ * Query options for retrieving all items from a SharePoint list.
+ */
 export interface SharepointChoiceListItemsOptions {
+  /** OData filter expression, or expressions joined with `and`. */
   filter?: string | string[];
+  /** Field names to select. */
   select?: string[];
+  /** Related fields to expand. */
   expand?: string[];
+  /** Sort field and direction; ascending defaults to `true`. */
   orderBy?: { field: string; ascending?: boolean };
+  /** Maximum number of items fetched per page (1–5000). */
   pageSize?: number;
 }
 
+/** Checks whether a value is a non-null, non-array object. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 interface ListItemValidationResult {
+  /** Field reported by SharePoint's validate-and-update response. */
   FieldName?: string;
+  /** Value reported for the field. */
   FieldValue?: string;
+  /** ID of the created or updated list item. */
   ItemId?: number;
 }
 
 interface ListItemValidationResponse {
+  /** Validation results when SharePoint wraps them in an object. */
   value?: ListItemValidationResult[];
 }
 
+/**
+ * Converts an unknown error into readable alert/debug text, preferring useful
+ * nested service messages and adding guidance for recognized common failures.
+ * The returned text may include the original error details for troubleshooting.
+ * Embedded JSON scanning and recursive candidate discovery are bounded.
+ *
+ * @param error Error value, including non-`Error` objects returned by APIs.
+ * @param context Optional operation label included in the diagnostic details.
+ * @returns Human-readable error text; this function does not display the alert.
+ */
 export function MapErrors(error: unknown, context?: string): string {
+  /** A candidate message and its ranking metadata. */
   interface AlertMessageCandidate {
+    /** User-facing message text. */
     message: string;
+    /** Relative preference used to select the most useful message. */
     score: number;
+    /** Whether the text was extracted or generated as guidance. */
     kind: "extracted" | "guidance";
+    /** More specific extracted detail accompanying generated guidance. */
     details?: string;
   }
 
@@ -127,6 +177,7 @@ export function MapErrors(error: unknown, context?: string): string {
     value: 10,
   };
 
+  /** Removes stack-trace lines from a candidate user-facing message. */
   function stripStackTrace(details: string): string {
     const lines = details.split(/\r?\n/);
     const stackStart = lines.findIndex((line) => /^\s*(?:at\s+\S+|stack trace\s*:|--- End of stack trace)/i.test(line));
@@ -136,6 +187,7 @@ export function MapErrors(error: unknown, context?: string): string {
       .trim();
   }
 
+  /** Serializes an error for diagnostics without including an Error stack. */
   function errorDetails(error: unknown): string {
     if (typeof error === "string") return stripStackTrace(error);
     if (error instanceof Error) return `${error.name}: ${error.message}`;
@@ -147,6 +199,7 @@ export function MapErrors(error: unknown, context?: string): string {
     }
   }
 
+  /** Collects common code/message fields from an error object. */
   function errorCodes(error: unknown): string {
     if (typeof error !== "object" || error === null) return "";
 
@@ -157,6 +210,7 @@ export function MapErrors(error: unknown, context?: string): string {
       .join("\n");
   }
 
+  /** Extracts a bounded set of JSON values embedded in response text. */
   function embeddedJsonValues(text: string): unknown[] {
     const values: unknown[] = [];
 
@@ -219,15 +273,18 @@ export function MapErrors(error: unknown, context?: string): string {
     return values;
   }
 
+  /** Returns the relevance weight assigned to a message-like property name. */
   function alertMessageKeyScore(key: string): number {
     return alertMessageKeyScores[key.toLowerCase().replace(/[-_\s]/g, "")] ?? 0;
   }
 
+  /** Recursively finds likely useful messages without following unsafe accessors. */
   function collectAlertMessageCandidates(error: unknown): AlertMessageCandidate[] {
     const candidates: AlertMessageCandidate[] = [];
     const visited = new WeakSet<object>();
     let visitedCount = 0;
 
+    /** Adds a cleaned, scored message unless it is empty. */
     const addCandidate = (value: string, relevance: number): void => {
       const message = stripStackTrace(value);
       if (!message) return;
@@ -246,6 +303,7 @@ export function MapErrors(error: unknown, context?: string): string {
       candidates.push({ message, score, kind: "extracted" });
     };
 
+    /** Walks nested values while limiting recursion and avoiding cycles/accessors. */
     const visit = (value: unknown, depth: number, relevance: number, allowPlainText: boolean): void => {
       if (depth > 10 || visitedCount > 300) return;
 
@@ -289,6 +347,7 @@ export function MapErrors(error: unknown, context?: string): string {
     return candidates;
   }
 
+  /** Chooses an alert heading from explicit context or a recognized error prefix. */
   function alertHeading(context: string | undefined, details: string): string | undefined {
     if (context?.trim()) return context.trim();
     const firstLine = details.trim().split(/\r?\n/, 1)[0]?.trim();
@@ -381,16 +440,27 @@ export function MapErrors(error: unknown, context?: string): string {
 }
 
 /**
- * Candidate future seams, subject to consumer-usage review: browser context/watermark,
- * SharePoint reads and permissions, data transforms/version diffs, MSAL/API calls,
- * and list/folder/file persistence. Keep this facade intact until consumers are checked.
+ * SharePoint-facing helpers for reading, transforming, and persisting list and
+ * file data, as well as searching and calling authenticated APIs.
  */
 export class SharepointChoiceUtils {
+  /** Reuses initialized MSAL applications for matching authentication settings. */
   private static readonly msalApplications = new Map<string, Promise<IPublicClientApplication>>();
+
+  /** Normalized absolute URL of the SharePoint web used by this instance. */
   public readonly context: string;
+
+  /** PnP SharePoint client configured for {@link context}. */
   public sp: SPFI;
 
-  // attempt to establish correct context url for the site from one of the available sources then setup logging for this class
+  /**
+   * Creates a SharePoint client for the supplied web or the current page's web.
+   * Also starts best-effort classic page-context setup and adds a non-live
+   * environment watermark when one is not already present.
+   *
+   * @param context Optional site URL or path; when omitted, page context or the
+   * current page URL is used.
+   */
   public constructor(context?: string) {
     const pageContextWindow = window as SharePointChoiceWindow;
     // if no mock or null or empty or incomplete context try to get this from the current page url
@@ -415,6 +485,7 @@ export class SharepointChoiceUtils {
     this.watermark();
   }
 
+  /** Adds a release watermark to the document for non-live environments. */
   private watermark() {
     if (App.Release != "LIVE" && document.getElementById("sp-environment-watermark") == null) {
       const watermarkStyle = document.createElement("style");
@@ -424,6 +495,13 @@ export class SharepointChoiceUtils {
     }
   }
 
+  /**
+   * Populates the classic SharePoint page-context object when needed.
+   * It may perform web and current-user requests; failures reject the returned
+   * promise and are handled by the constructor's best-effort caller.
+   *
+   * @param overwrite Replaces an existing web URL when a context was explicitly supplied.
+   */
   private async mockClassicContext(overwrite: boolean = false) {
     const pageContextWindow = window as SharePointChoiceWindow;
     // no classic sp context then mock one up, or if a sprecific context passed in then overwrite if different
@@ -449,10 +527,15 @@ export class SharepointChoiceUtils {
     }
   }
 
-  // Get the current user and permissions to a flat object for easier use in [disabled]="permission['']" etc.
-  // NOTE: this will only detect direct assignments or users added to a mail enabled global security group.
-  // User, group, and Security list entry lookup failures return no permissions so consumers fail closed.
-  // A missing optional Security list retains the permissions already found from SharePoint groups.
+  /**
+   * Builds a flat permission map from the current user, SharePoint groups, and
+   * (when present) the hidden application `Security` list. Group and security
+   * lookup failures return an empty permission result; a missing `Security`
+   * list retains permissions found from SharePoint groups. This does not
+   * resolve all directory-group assignments.
+   *
+   * @returns The SharePoint user ID and permission names mapped to `true`.
+   */
   public async permissions(): Promise<SharepointChoicePermission> {
     const pageContextWindow = window as SharePointChoiceWindow;
 
@@ -523,7 +606,14 @@ export class SharepointChoiceUtils {
     return userPermissions;
   }
 
-  // check permission against object
+  /**
+   * Checks whether the current user has at least one requested permission on
+   * a SharePoint securable object. Lookup failures are logged and return `false`.
+   *
+   * @param securableObject SharePoint object exposing effective permissions.
+   * @param permissions Permission kinds; an empty list returns `false`.
+   * @returns `true` when any requested permission is granted.
+   */
   public async hasPermission(securableObject: SharePointSecurable, permissions: PermissionKind[]): Promise<boolean> {
     try {
       const effectivePermissions = await securableObject.getCurrentUserEffectivePermissions();
@@ -537,7 +627,19 @@ export class SharepointChoiceUtils {
     return false;
   }
 
-  // search
+  /**
+   * Runs a SharePoint search query with paging and optional sort, selection,
+   * highlighted-detail, and refinement settings.
+   *
+   * @param query SharePoint Search query text.
+   * @param limit Maximum rows per page (defaults to 1000).
+   * @param page One-based page number used to calculate the start row.
+   * @param sort Optional search sort descriptors.
+   * @param select Optional properties to return.
+   * @param detail Optional properties to highlight and use as refiners.
+   * @param filter Optional refinement filters.
+   * @returns PnP search results, including the response metadata.
+   */
   public async search(
     query: string,
     limit: number = 1000,
@@ -562,7 +664,15 @@ export class SharepointChoiceUtils {
     });
   }
 
-  // get list fields in the appropriate format for use in <sharepoint-choice spec=""> attributes
+  /**
+   * Loads a list's field definitions, merging attributes from each field's
+   * schema XML and setting their scope to this instance's site context.
+   * If SharePoint lookup fails, logs the error and returns a minimal `Title`
+   * field definition for consuming-app test environments.
+   *
+   * @param listTitle SharePoint list title.
+   * @returns Field definitions keyed by internal field name.
+   */
   public async fields(listTitle: string): Promise<SharepointChoiceList> {
     const fieldDefinitions: SharepointChoiceList = {};
 
@@ -613,6 +723,15 @@ export class SharepointChoiceUtils {
     return fieldDefinitions;
   }
 
+  /**
+   * Normalizes item values in place for form use: removes SharePoint metadata,
+   * converts empty strings and recognized dates, unwraps lookup values, parses
+   * JSON-like strings, and loads attachments when list and item IDs are given.
+   *
+   * @param itemData SharePoint item data; this object is mutated.
+   * @param listTitle List title required to fetch attachment files.
+   * @param itemId Item ID required to fetch attachment files.
+   */
   private async cleanLoadKeys(itemData: SharepointChoiceForm, listTitle?: string, itemId?: number) {
     // exclude these fields from data entirely
     const excludedFields = [
@@ -726,7 +845,15 @@ export class SharepointChoiceUtils {
     }
   }
 
-  // load list item data and parse any data types appropriate for use in <sharepoint-choice ngModel=""> attributes
+  /**
+   * Loads and normalizes one list item for form use.
+   *
+   * @param id SharePoint item ID.
+   * @param listTitle SharePoint list title.
+   * @param suppressAlert When `true`, suppresses the user-facing error alert.
+   * @returns The normalized item data.
+   * @throws Rethrows lookup or normalization errors after optionally showing an alert.
+   */
   public async data(id: number, listTitle: string, suppressAlert = false): Promise<SharepointChoiceForm> {
     try {
       const response: unknown = await this.sp.web.lists.getByTitle(listTitle).items.getById(id)();
@@ -740,6 +867,14 @@ export class SharepointChoiceUtils {
     }
   }
 
+  /**
+   * Retrieves every item in a list by following SharePoint result pages.
+   *
+   * @param listTitle SharePoint list title.
+   * @param options Optional OData filtering, field selection, expansion, ordering, and page size.
+   * @returns All retrieved items, typed as `TItem` without runtime schema validation.
+   * @throws RangeError if `pageSize` is not an integer from 1 through 5000.
+   */
   public async listItems<TItem = Record<string, unknown>>(
     listTitle: string,
     options: SharepointChoiceListItemsOptions = {},
@@ -766,6 +901,17 @@ export class SharepointChoiceUtils {
     return results;
   }
 
+  /**
+   * Loads up to 5,000 item versions, normalizes their values, and annotates each
+   * version with fields that differ from the preceding version.
+   *
+   * @param id SharePoint item ID.
+   * @param listTitle SharePoint list title.
+   * @param spec Optional field definitions; when supplied, only listed fields are compared
+   * and their display titles are used in change records.
+   * @returns Version data in SharePoint's returned order with `ChangedFields` populated.
+   * @throws TypeError if SharePoint returns data that is not a valid version collection.
+   */
   public async version(
     id: number,
     listTitle: string,
@@ -868,6 +1014,7 @@ export class SharepointChoiceUtils {
     return itemVersions;
   }
 
+  /** Recursively converts recognized date strings in parsed JSON values to `Date` objects. */
   private parseLoop(value: unknown): unknown {
     try {
       if (typeof value == "string") {
@@ -893,7 +1040,20 @@ export class SharepointChoiceUtils {
     return value;
   }
 
-  // use mappings to determine the api to call, then call it with the correct parameters, with the ability to override to localhost api
+  /**
+   * Resolves a configured API mapping and delegates to {@link callApi} with
+   * the mapped authentication scope and environment URL. In `LOCAL`, or when
+   * no environment URL is configured, it targets the configured localhost port.
+   *
+   * @param serverRelativeEndPoint Endpoint path used to select the API mapping.
+   * @param tokenRole Role appended to the mapped API token for the scope.
+   * @param httpMethod HTTP method (defaults to `GET`).
+   * @param jsonPostData Optional request body, JSON-serialized by `callApi`.
+   * @param dataType Response format, forwarded to `callApi`.
+   * @param environment API configuration environment (defaults to the app release).
+   * @param signal Optional abort signal for authentication or the fetch request.
+   * @returns Parsed response, or `null` for a no-content response or login-only call.
+   */
   public async msalApi<TResponse = unknown>(
     serverRelativeEndPoint: string,
     tokenRole: string,
@@ -937,7 +1097,23 @@ export class SharepointChoiceUtils {
     )) as TResponse | null;
   }
 
-  // calls an api more generically, or graph api if no parameters passed
+  /**
+   * Acquires a token and makes an authenticated request, or performs sign-in
+   * without a fetch when `apiUrl` is omitted. JSON responses remain `unknown`
+   * because endpoint schemas are not validated here. Non-success HTTP responses
+   * and request failures reject; abort errors are propagated directly.
+   *
+   * @param tenancyOnMicrosoft Tenant name, defaulting to the app tenancy.
+   * @param clientId Application ID, defaulting to the configured Graph client.
+   * @param permissionScope OAuth scope; inferred from the endpoint when omitted.
+   * @param apiUrl Request URL; omit to acquire a token without making a request.
+   * @param httpMethod HTTP method, defaulting to `GET`.
+   * @param jsonPostData Optional body, JSON-serialized when truthy.
+   * @param dataType Response handling mode: `json`, `text`, `buffer`, `none`, or a MIME type.
+   * @param suppressAlert Suppresses sign-in and request alerts when `true`.
+   * @param signal Optional abort signal.
+   * @returns Response data for the selected mode, or `null` for HTTP 204/login-only.
+   */
   public callApi(
     tenancyOnMicrosoft?: string,
     clientId?: string,
@@ -949,6 +1125,8 @@ export class SharepointChoiceUtils {
     suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<unknown | null>;
+
+  /** Calls the API and reads a text response. */
   public callApi(
     tenancyOnMicrosoft: string | undefined,
     clientId: string | undefined,
@@ -960,6 +1138,8 @@ export class SharepointChoiceUtils {
     suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<string | null>;
+
+  /** Calls the API and reads an `ArrayBuffer` response. */
   public callApi(
     tenancyOnMicrosoft: string | undefined,
     clientId: string | undefined,
@@ -971,6 +1151,8 @@ export class SharepointChoiceUtils {
     suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<ArrayBuffer | null>;
+
+  /** Calls the API and returns the raw `Response` without consuming its body. */
   public callApi(
     tenancyOnMicrosoft: string | undefined,
     clientId: string | undefined,
@@ -982,6 +1164,8 @@ export class SharepointChoiceUtils {
     suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<Response | null>;
+
+  /** Calls the API with a custom response format; unrecognized formats produce a `Blob`. */
   public callApi(
     tenancyOnMicrosoft: string | undefined,
     clientId: string | undefined,
@@ -993,6 +1177,13 @@ export class SharepointChoiceUtils {
     suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<unknown>;
+
+  /**
+   * Initializes or reuses the configured MSAL client, obtains a token, and
+   * optionally fetches the requested endpoint. For response modes other than
+   * `json`, `text`, `buffer`, and `none`, returns a `Blob` using the mode as MIME
+   * type. Failed token acquisition may show an alert and rejects.
+   */
   public async callApi(
     tenancyOnMicrosoft?: string,
     clientId?: string,
@@ -1143,6 +1334,7 @@ export class SharepointChoiceUtils {
     }
   }
 
+  /** Identifies MSAL errors indicating another interactive authentication flow is active. */
   private isMsalInteractionInProgress(error: unknown): boolean {
     const errorRecord = typeof error === "object" && error !== null ? (error as Record<string, unknown>) : undefined;
     const code = String(errorRecord?.["errorCode"] || errorRecord?.["code"] || "").toLowerCase();
@@ -1150,6 +1342,7 @@ export class SharepointChoiceUtils {
     return code.includes("interaction_in_progress") || message.includes("interaction_in_progress");
   }
 
+  /** Lists matching MSAL interaction-related keys in session and local storage. */
   private getMsalInteractionKeys(): string[] {
     const keys: string[] = [];
     const collect = (storage?: Storage) => {
@@ -1177,6 +1370,7 @@ export class SharepointChoiceUtils {
     return keys.filter((k, i, a) => a.indexOf(k) === i);
   }
 
+  /** Removes MSAL interaction-related keys from session and local storage when accessible. */
   private clearMsalInteractionState(): void {
     const clear = (storage?: Storage) => {
       if (!storage) return;
@@ -1205,6 +1399,13 @@ export class SharepointChoiceUtils {
     }
   }
 
+  /**
+   * Converts form values to SharePoint update values in place, removing
+   * unchanged/internal fields and serializing dates, arrays, and complex values.
+   *
+   * @param saveData Mutable data object to prepare for a SharePoint write.
+   * @param unchangedData Optional original values used to omit unchanged fields.
+   */
   private cleanSaveKeys(saveData: SharepointChoiceForm, unchangedData?: SharepointChoiceForm): void {
     const originalData = unchangedData ?? {};
 
@@ -1300,12 +1501,14 @@ export class SharepointChoiceUtils {
     }
   }
 
+  /** Returns whether the item contains any property other than the `Id` field. */
   private hasData(itemData: SharepointChoiceForm): boolean {
     for (const fieldName in itemData) if (fieldName != "Id") return true;
 
     return false;
   }
 
+  /** Converts an absolute or encoded path to a decoded path without a trailing slash. */
   private normalizePath(path: string): string {
     if (!path) return "";
     const protocolSeparatorIndex = path.indexOf("://");
@@ -1313,6 +1516,15 @@ export class SharepointChoiceUtils {
     return decodeURIComponent(path).replace(/\/$/, "");
   }
 
+  /**
+   * Extracts supported base64 raster images from rich-text fields, replacing
+   * them with temporary placeholders and omitting images over the configured
+   * size limit. Mutates `save` for fields without extracted images.
+   *
+   * @param save Mutable form data to scan.
+   * @returns Upload payloads, placeholder HTML, and the number of oversized images.
+   * @throws Error if valid-looking base64 image data cannot be decoded.
+   */
   private extractInlineImages(save: SharepointChoiceForm): InlineImageExtraction {
     const uploads: InlineImageUpload[] = [];
     const htmlByField = new Map<string, string>();
@@ -1376,11 +1588,25 @@ export class SharepointChoiceUtils {
     return { uploads, htmlByField, oversizedCount };
   }
 
+  /** Escapes a URL for insertion into a double-quoted HTML attribute. */
   private escapeHtmlAttribute(value: string): string {
     return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
-  // patch save list item data and parse any data types appropriate for use in <sharepoint-choice ngModel=""> attributes
+  /**
+   * Creates or updates a list item, then processes its attachment changes and
+   * pasted rich-text images. The supplied form object receives the resulting
+   * item ID and attachment status updates; image uploads are limited by the
+   * configured pasted-image size. Attachment failures are accumulated and
+   * thrown after processing, while item and rich-text update failures reject.
+   *
+   * @param formDataIncIdToUpdate Form data to save; its `Id` and attachment state may be updated.
+   * @param uneditedDataToBuildPatch Original form data used to avoid unchanged-field writes.
+   * @param listTitle SharePoint list title.
+   * @param suppressAlert Suppresses user-facing alerts when `true`.
+   * @returns The saved SharePoint item ID.
+   * @throws Rethrows save/update errors or an aggregated attachment error string.
+   */
   public async save(
     formDataIncIdToUpdate: SharepointChoiceForm,
     uneditedDataToBuildPatch: SharepointChoiceForm,
@@ -1446,8 +1672,7 @@ export class SharepointChoiceUtils {
         }
 
       const attachmentsToAdd = formDataIncIdToUpdate.Attachments.results.filter(
-        (attachment: SharepointChoiceAttachment) =>
-          !attachment.Deleted && !attachment.ServerRelativeUrl,
+        (attachment: SharepointChoiceAttachment) => !attachment.Deleted && !attachment.ServerRelativeUrl,
       );
 
       for (const attachment of attachmentsToAdd) {
@@ -1523,6 +1748,21 @@ export class SharepointChoiceUtils {
     return itemId;
   }
 
+  /**
+   * Saves or updates an item associated with a folder path, then applies the
+   * remaining field values through {@link save} and returns the item's current
+   * server-relative path. If SharePoint reports an existing item and a leaf
+   * name is supplied, it looks up that item and continues the update.
+   *
+   * @param formDataIncIdToUpdate Form data; the item ID is written back when created or found.
+   * @param uneditedDataToBuildPatch Original values used to construct the subsequent update.
+   * @param listTitle SharePoint list title.
+   * @param folderPath Folder path used by SharePoint's validate-and-update operation.
+   * @param additionalProps Optional leaf name and object type for that operation.
+   * @param suppressAlert Suppresses alerts from delegated save operations.
+   * @returns The saved item ID and normalized server-relative path.
+   * @throws Rethrows SharePoint errors or an error when the item ID cannot be determined.
+   */
   public async saveFolderListItem(
     formDataIncIdToUpdate: SharepointChoiceForm,
     uneditedDataToBuildPatch: SharepointChoiceForm,
@@ -1612,13 +1852,27 @@ export class SharepointChoiceUtils {
     };
   }
 
-  // get query parameters, not strictly sharepoint but reused a lot
+  /**
+   * Reads a query-string parameter from the current page URL and decodes
+   * percent escapes and `+` as spaces.
+   *
+   * @param parameterToReturn Parameter name to find.
+   * @returns Decoded value, or `undefined` when no matching parameter exists.
+   */
   public param(parameterToReturn: string): string | undefined {
     const parameterPattern = new RegExp(`[?&]${parameterToReturn}=([^&]+).*$`);
     const matchedParameter = document.location.search.match(parameterPattern);
     return !matchedParameter ? undefined : decodeURIComponent(matchedParameter[1]!).replace(/\+/g, " ");
   }
 
+  /**
+   * Ensures each folder segment from `start` onward exists, creating missing
+   * segments recursively. SharePoint lookup failures also trigger an attempt
+   * to create the current segment.
+   *
+   * @param path Absolute or server-relative folder path.
+   * @param start Zero-based segment index at which folder creation begins.
+   */
   public async ensurePath(path: string, start: number): Promise<void> {
     path = this.normalizePath(path);
 
@@ -1642,11 +1896,25 @@ export class SharepointChoiceUtils {
     if (currentFolderPath != path) await this.ensurePath(path, start + 1);
   }
 
+  /**
+   * Gets the server-relative URL of a list's root folder.
+   *
+   * @param listTitle SharePoint list title.
+   * @returns Root folder server-relative URL.
+   */
   public async getRoot(listTitle: string): Promise<string> {
     const rootFolder = await this.sp.web.lists.getByTitle(listTitle).rootFolder();
     return rootFolder.ServerRelativeUrl;
   }
 
+  /**
+   * Lists files in a folder, ordered by creation time, and returns their
+   * attachment-shaped metadata with cleaned list-item fields.
+   *
+   * @param path Base server-relative folder path.
+   * @param additionalPath Optional subfolder appended to `path`.
+   * @returns File information with current and cloned original field values.
+   */
   public async getFiles(path: string, additionalPath: string | undefined): Promise<SharepointChoiceAttachment[]> {
     path = this.normalizePath(path);
 
@@ -1672,6 +1940,16 @@ export class SharepointChoiceUtils {
     );
   }
 
+  /**
+   * Moves a folder to a destination, creating its parent path first. SharePoint
+   * is asked to keep both folders if the destination already exists and retain
+   * editor/modified metadata.
+   *
+   * @param source Source folder path.
+   * @param destination Destination folder path.
+   * @returns The moved folder's decoded server-relative URL, or `null` when the
+   * normalized source and destination are the same.
+   */
   public async relocateFolder(source: string, destination: string): Promise<string | null> {
     // ensure these are server relative paths
     const destinationPath = this.normalizePath(destination);
@@ -1695,6 +1973,19 @@ export class SharepointChoiceUtils {
     return decodeURIComponent((await movedFolder()).ServerRelativeUrl || destination);
   }
 
+  /**
+   * Saves folder metadata and each supplied file's metadata, upload, or recycle
+   * operation. Common metadata overrides matching per-file values. File errors
+   * are collected so processing can continue, then reported together.
+   *
+   * @param path Base server-relative folder path.
+   * @param additionalPath Optional subfolder whose metadata is also updated.
+   * @param requestUrl Optional request link, stored in the `Request` metadata field.
+   * @param attachments Mutable collection of file records to save or delete.
+   * @param metadata Optional common metadata applied to folders and files.
+   * @param suppressAlert Suppresses the aggregate error alert when `true`.
+   * @throws An aggregated error string when folder or file operations fail.
+   */
   public async saveFiles(
     path: string,
     additionalPath: string | undefined,

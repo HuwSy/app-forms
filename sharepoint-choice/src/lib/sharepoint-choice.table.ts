@@ -41,40 +41,58 @@ import { SharepointChoiceLogging } from "./sharepoint-choice.logging";
 import { SharepointChoiceRender, SharepointChoiceRenderContent } from "./sharepoint-choice.render";
 import { Workbook } from "devextreme-exceljs-fork";
 
+/** Per-tab lists of column fields hidden from the table. */
 interface SharepointChoiceHide {
   [tabName: string]: string[];
 }
 
+/** Per-tab ordered sort rules; earlier entries take precedence over later ones. */
 interface SharepointChoiceSort {
   [tabName: string]: {
+    /** Sort direction for this field. */
     direction: "asc" | "desc";
+    /** Column field name; nested fields may use dot notation. */
     field: string;
   }[];
 }
 
+/**
+ * Per-tab, per-field filters. `equals` accepts one value or a list of string
+ * choices; `contains` is case-insensitive; `greater` and `less` are inclusive
+ * numeric/date bounds. The special value `"(blanks)"` matches empty fields.
+ */
 interface SharepointChoiceFilter {
   [tabName: string]: {
     [fieldName: string]: {
+      /** Scalar value (compared by string form), or any listed string value. */
       equals?: Array<string> | string | number | boolean | Date | null;
+      /** Case-insensitive substring match. */
       contains?: string | null;
+      /** Inclusive lower numeric/date bound. */
       greater?: number | Date | null;
+      /** Inclusive upper numeric/date bound. */
       less?: number | Date | null;
     };
   };
 }
 
+/** Filter operation supported by the table's column filter controls. */
 type SharepointChoiceFilterOperation = "equals" | "contains" | "greater" | "less";
 
+/** Per-tab ordered field names used to arrange columns. */
 interface SharepointChoiceOrder {
   [tabName: string]: string[];
 }
 
+/** Values that can appear in a column's distinct-value filter choices. */
 type SharepointChoiceDistinctValue = Exclude<SharepointChoiceRowValue, null | undefined>;
 
+/** Checks whether a value is a non-null, non-array object. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Checks the recursive value shapes accepted for ordinary row values. */
 function isSharepointChoiceRowValue(value: unknown): value is SharepointChoiceRowValue {
   if (value == null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
@@ -83,10 +101,12 @@ function isSharepointChoiceRowValue(value: unknown): value is SharepointChoiceRo
   return isRecord(value) && Object.values(value).every(isSharepointChoiceRowValue);
 }
 
+/** Checks that a search object contains only supported row-value shapes. */
 function isSharepointChoiceRowChild(value: unknown): value is SharepointChoiceRowChild {
   return isRecord(value) && Object.values(value).every(isSharepointChoiceRowValue);
 }
 
+/** Validates the column properties used by the table and its nested columns. */
 function isSharepointChoiceColumn(value: unknown): value is SharepointChoiceColumn {
   if (!isRecord(value)) return false;
 
@@ -125,6 +145,14 @@ function isSharepointChoiceColumn(value: unknown): value is SharepointChoiceColu
   return children === undefined || (Array.isArray(children) && children.every(isSharepointChoiceColumn));
 }
 
+/**
+ * Renders tabbed, filterable, sortable SharePoint choice data as a table.
+ *
+ * Supply rows keyed by tab name and column definitions. The component manages
+ * paging, selection, column layout, editing, export, and persisted table
+ * preferences; selection, click, and edit-state changes are emitted through
+ * its outputs.
+ */
 @Component({
   selector: "app-table",
   templateUrl: "./sharepoint-choice.table.html",
@@ -140,7 +168,11 @@ function isSharepointChoiceColumn(value: unknown): value is SharepointChoiceColu
   ],
 })
 export class SharepointChoiceTable implements OnInit, OnDestroy {
-  // all data passed in keyed by tab name (not via signals which reduce performance on large data sets)
+  /**
+   * Rows keyed by tab name. Replacing this input refreshes row and render
+   * caches; row objects are retained and receive internal tracking metadata.
+   * When `search` is set, only matching rows are exposed by the table.
+   */
   @Input() set allData(value: SharepointChoiceTabs) {
     this._allDataIn = this.normalizeAllData(value);
     this._allData = {};
@@ -182,13 +214,14 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this.applySharedPageNumber();
     this.chRef.markForCheck();
   }
+  /** Current table rows keyed by tab, after the optional external search. */
   get allData(): SharepointChoiceTabs {
     return this._allData;
   }
   private _allDataIn: SharepointChoiceTabs = {};
   private _allData: SharepointChoiceTabs = {};
 
-  // all columns
+  /** Column definitions, including optional grouped child columns. */
   @Input() set allCols(value: SharepointChoiceColumn[]) {
     this._allCols = this.normalizeColumns(value);
     this.applySharedColumnWidths();
@@ -197,12 +230,16 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this._nodeCache.clear();
     this.chRef.markForCheck();
   }
+  /** Current column definitions. */
   get allCols(): SharepointChoiceColumn[] {
     return this._allCols;
   }
   private _allCols: SharepointChoiceColumn[] = [];
 
-  // all tabs or derive from all data
+  /**
+   * Tab names or definitions. Definitions may include a CSS class name; when
+   * omitted, tabs are derived from the keys in `allData`.
+   */
   @Input() set allTabs(value: SharepointChoiceTabDefinition[]) {
     const previousTab = this.selectedTab;
     const normalized = this.normalizeTabs(value);
@@ -216,12 +253,17 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       this.emitSelection();
     this.chRef.markForCheck();
   }
+  /** Configured tab names, or the data keys when no tabs were supplied. */
   get allTabs(): string[] {
     return this._allTabs || Object.keys(this.allData) || [];
   }
   private _allTabs?: string[];
   private _tabClasses = new Map<string, string>();
 
+  /**
+   * Returns the active-state and configured CSS classes for a tab.
+   * @param tabName Tab whose classes are requested.
+   */
   tabClasses(tabName: string): string[] {
     const classes: string[] = [];
     if (tabName === this.selectedTab) classes.push("Active");
@@ -230,6 +272,12 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return classes;
   }
 
+  /**
+   * Returns CSS classes for a column header, including sortable, reorderable,
+   * pinned, and configured classes.
+   * @param column Column represented by the header.
+   * @param parent Optional parent group for an inherited class name.
+   */
   headerClasses(column: SharepointChoiceColumn, parent?: SharepointChoiceColumn): string[] {
     const classes = [
       ...(column.sortable !== false ? ["pointer"] : []),
@@ -241,7 +289,10 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return classes;
   }
 
-  // selected tab else use stored value or first tab
+  /**
+   * Selected tab. If unset or no longer present, the first available tab is
+   * used. Changes reset paging and are persisted using `prefix`.
+   */
   @Input() set selectedTab(value: string | undefined) {
     if (value != null && typeof value !== "string") {
       this.reportInvalidInput("selectedTab", "a string or undefined", value);
@@ -256,6 +307,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     if (this.selectedTab !== previousTab) this._nodeCache.clear();
     this.chRef.markForCheck();
   }
+  /** Effective selected tab, falling back to the first available tab. */
   get selectedTab(): string | undefined {
     if (this._selectedTab && this.allTabs.includes(this._selectedTab)) return this._selectedTab;
     else if (this.allTabs.length > 0) return this.allTabs[0];
@@ -263,13 +315,17 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   }
   private _selectedTab?: string;
 
-  // page size via getter/setter to allow storage
+  /**
+   * Number of rows per page. Accepts a number or numeric string; invalid or
+   * sub-one values fall back to 100. Changes reset to page one and persist.
+   */
   @Input() set pageSize(value: number | string) {
     this._pageSize = this.normalizePageSize(value);
     this.setStorage(`Size`, this._pageSize);
     this.pageNumber = 1;
     this.chRef.markForCheck();
   }
+  /** Effective page size (100 when no valid value has been set). */
   get pageSize(): number {
     return this._pageSize ?? 100;
   }
@@ -491,7 +547,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return undefined;
   }
 
-  // should show loading state and disable clicks etc
+  /** Shows the loading state and disables table interactions while true. */
   @Input() set loading(value: boolean) {
     if (typeof value !== "boolean" && value != null) {
       this.reportInvalidInput("loading", "a boolean", value);
@@ -501,11 +557,18 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this.applySharedPageNumber();
     this.chRef.markForCheck();
   }
+  /** Whether the table is currently showing its loading state. */
   get loading(): boolean {
     return this._loading;
   }
   private _loading: boolean = false;
 
+  /**
+   * Optional parent-controlled search object. Each non-null property must
+   * match the corresponding row value case-insensitively; nested objects are
+   * matched recursively and `"(blanks)"` matches empty values. Setting this
+   * input reapplies search and restores persisted table preferences.
+   */
   @Input() set search(value: SharepointChoiceRowChild | undefined) {
     if (value != null && !isRecord(value)) {
       this.reportInvalidInput("search", "an object or undefined", value);
@@ -537,12 +600,16 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
     this.debounceAndMark();
   }
+  /** Current external search criteria, if supplied. */
   get search(): SharepointChoiceRowChild | undefined {
     return this._search;
   }
   private _search?: SharepointChoiceRowChild;
 
-  // Change this input after mutating row data in place so OnPush checks and caches are refreshed.
+  /**
+   * Change this value after mutating row data in place to refresh OnPush
+   * rendering and row caches. Dirty edit state is retained during the refresh.
+   */
   @Input() set refreshKey(value: unknown) {
     this._refreshKey = value;
     for (const rows of Object.values(this._allDataIn)) {
@@ -558,46 +625,74 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this._distinctCache.clear();
     this.chRef.markForCheck();
   }
+  /** Last refresh trigger supplied by the parent. */
   get refreshKey(): unknown {
     return this._refreshKey;
   }
   private _refreshKey?: unknown;
 
-  // simple inputs that dont need getter/setter
+  /**
+   * Storage namespace for table preferences and the prefix required to restore
+   * shared state. Defaults to the current page URL without query or fragment.
+   */
   @Input() prefix: string = document.location.href.toLowerCase().split("?")[0]!.split("#")[0]!;
+  /** CSS height applied to the table's scrollable area. */
   @Input() tableHeight: string = "calc(100vh - 310px)";
-  @Input() allEditing: boolean = false; // all with spec render as app-choice else edit per cell on click
+  /** Enables choice controls for all columns with a field specification. */
+  @Input() allEditing: boolean = false;
+  /** Enables user-controlled hiding of columns. */
   @Input() allowHideColumns: boolean = true;
+  /** Keeps tabs visible even when their filtered data is empty. */
   @Input() showEmptyTabs: boolean = false;
 
-  // allow selection and emit selected items and tab
+  /** Enables row selection and selection-related table behavior. */
   @Input() allowSelection: boolean = false;
+  /**
+   * Emits selected rows for the effective tab after selection or table-state
+   * changes.
+   */
   @Output() selected = new EventEmitter<{
     data: SharepointChoiceRow[];
     tab: string | undefined;
   }>();
+  /** Emits when the table's clear action resets sorting and filters. */
   @Output() cleared = new EventEmitter<void>();
 
-  // outbound events or pseudo callbacks for await support on click, in order of trigger
-  // cellClicked triggers ahead of all of these if present
-  // Keep the legacy callback inputs loosely typed for consumer compatibility; use explicit signatures for new APIs.
-  @Input() rowClicked?: SharepointChoiceRowClickHandler; // [rowClicked]="rowClicked" rowClicked = async (rowData, target) => { ... } to ensure this. is from the app and not from app-table
+  /**
+   * Optional row-click callback. A column's `cellClicked` callback takes
+   * precedence; when neither callback is provided, `clicked` is emitted.
+   * Returning a truthy result (or resolving a promise with one) refreshes rows.
+   */
+  @Input() rowClicked?: SharepointChoiceRowClickHandler;
+  /** Emitted for a row click when no cell- or row-click callback handles it. */
   @Output() clicked = new EventEmitter<{
     row: SharepointChoiceRow;
     target: HTMLElement | EventTarget | undefined;
-  }>(); // (clicked)="onClicked($event)" onClicked(event: { row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined }) { ... }
+  }>();
+  /** Emits updated aggregate edit state when a cell's edit state changes. */
   @Output() rowStateChange = new EventEmitter<SharepointChoiceRowStateChangeEvent>();
-  @Input() hyperlinkRow?: SharepointChoiceHyperlinkRowHandler; // [hyperlinkRow]="hyperlinkRow" hyperlinkRow = (rowData) => { return 'https://...'; } to ensure this. is from the app and not from app-table
-  @Input() hyperlinkTarget: string = "_self"; // target for hyperlink rows
-  @Input() export?: SharepointChoiceExportOptions; // [export]="export" declarative export options handled by app-table
+  /**
+   * Optional callback that returns a URL for a row. Hyperlinks are suppressed
+   * when click handling or editable cells observe the table.
+   */
+  @Input() hyperlinkRow?: SharepointChoiceHyperlinkRowHandler;
+  /** Browser target used for row hyperlinks (defaults to the current context). */
+  @Input() hyperlinkTarget: string = "_self";
+  /** Declarative workbook export configuration; omitted to disable export. */
+  @Input() export?: SharepointChoiceExportOptions;
+  /** Enables the action that copies a URL containing the current table state. */
   @Input() share: boolean = false;
 
-  // internal state
+  /**
+   * One-based current page. Setting it clears the cached page rows and requests
+   * change detection; page-size and tab changes reset it to 1.
+   */
   set pageNumber(value: number) {
     this._pageNumber = value;
     this._pageCache = [];
     this.chRef.markForCheck();
   }
+  /** Current one-based page number (defaults to 1). */
   get pageNumber(): number {
     return this._pageNumber || 1;
   }
@@ -607,43 +702,52 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   private _sharedSearchIncluded = false;
   private _shareInputsInitialized = false;
 
+  /** Whether the table's column-editing controls are open. */
   editColumns = false;
+  /** Excel icon asset used by the export control. */
   excelIcon: string = ExcelIcon;
+  /** True briefly after the shared-state URL has been copied successfully. */
   shareCopied = false;
 
-  // stored sort/filter/hidden columns via getter/setter with storage and recall
+  /** Per-tab ordered sort rules; assigning normalizes and persists the value. */
   set sort(value: SharepointChoiceSort) {
     this._sort = this.normalizeSort(value);
     this.setStorage(`Sort`, this.sort);
     this.debounceAndMark();
   }
+  /** Current per-tab sort rules. */
   get sort(): SharepointChoiceSort {
     return this._sort || {};
   }
   private _sort?: SharepointChoiceSort;
 
+  /** Per-tab field filters; assigning normalizes, persists, and resets paging. */
   set filter(value: SharepointChoiceFilter) {
     this._filter = this.normalizeFilter(value);
     this.setStorage(`Filter`, this.filter);
     this.pageNumber = 1;
     this.debounceAndMark();
   }
+  /** Current per-tab field filters. */
   get filter(): SharepointChoiceFilter {
     return this._filter || {};
   }
   private _filter?: SharepointChoiceFilter;
 
+  /** Per-tab column order; assigning it persists the order and refreshes columns. */
   set columnOrder(value: SharepointChoiceOrder) {
     this._columnOrder = this.normalizeStringArrayMap(value, "columnOrder");
     this.setStorage(`Order`, this.columnOrder);
     this._colsCache.clear();
     this.chRef.markForCheck();
   }
+  /** Current per-tab column order. */
   get columnOrder(): SharepointChoiceOrder {
     return this._columnOrder || {};
   }
   private _columnOrder?: SharepointChoiceOrder;
 
+  /** Per-tab hidden fields; assigning it persists the value and refreshes rows. */
   set hiddenColumns(value: SharepointChoiceHide) {
     this._hiddenColumns = this.normalizeStringArrayMap(value, "hiddenColumns");
     this.setStorage(`Hide`, this.hiddenColumns);
@@ -652,16 +756,19 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this.invalidateRows(true);
     this.chRef.markForCheck();
   }
+  /** Current per-tab hidden fields. */
   get hiddenColumns(): SharepointChoiceHide {
     return this._hiddenColumns || {};
   }
   private _hiddenColumns?: SharepointChoiceHide;
 
+  /** Per-tab pinned fields; assigning it persists the value. */
   set pinnedColumns(value: SharepointChoiceHide) {
     this._pinnedColumns = this.normalizeStringArrayMap(value, "pinnedColumns");
     this.setStorage(`Pin`, this.pinnedColumns);
     this.chRef.markForCheck();
   }
+  /** Current per-tab pinned fields. */
   get pinnedColumns(): SharepointChoiceHide {
     return this._pinnedColumns || {};
   }
@@ -692,11 +799,17 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   private _dragParent?: SharepointChoiceColumn;
   private _suppressHeaderClick: boolean = false;
 
+  /**
+   * Creates the table with Angular change detection and error handling services.
+   * @param chRef Change detector used to refresh the OnPush view.
+   * @param errorHandler Application error handler for asynchronous operations.
+   */
   public constructor(
     private chRef: ChangeDetectorRef,
     private errorHandler: ErrorHandler,
   ) {}
 
+  /** Loads persisted and shared table state after Angular initializes inputs. */
   public ngOnInit(): void {
     if (!this._sort) this._sort = this.normalizeSort(this.getStorage(`Sort`));
     if (!this._filter) this._filter = this.normalizeFilter(this.getStorage(`Filter`));
@@ -729,6 +842,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     if (this.selectedTab) this.emitSelection();
   }
 
+  /** Clears pending timers and removes any active column-resize listeners. */
   public ngOnDestroy(): void {
     clearTimeout(this._debounceFilterSort);
     clearTimeout(this._shareFeedbackTimeout);
@@ -1611,7 +1725,9 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
         if (!targetColumn.field || !targetColumn.spec) continue;
 
         const targetRow = visibleRows[startRow + rowOffset]!;
-        const targetCell = Array.from(cells).find((candidate) => candidate.dataset["columnField"] === targetColumn.field);
+        const targetCell = Array.from(cells).find(
+          (candidate) => candidate.dataset["columnField"] === targetColumn.field,
+        );
         const choice = targetCell?.querySelector("app-choice");
         const control = choice?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
           "input:not([type='hidden']):not([name$='_Search']):not([name$='_Validator']), select, textarea",
@@ -1627,7 +1743,10 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
             ? []
             : availableValues.includes(trimmedValue)
               ? [trimmedValue]
-              : trimmedValue.split(/[;,]/).map((part) => part.trim()).filter(Boolean);
+              : trimmedValue
+                  .split(/[;,]/)
+                  .map((part) => part.trim())
+                  .filter(Boolean);
           const selectedValues = [...new Set(requestedValues.filter((item) => availableValues.includes(item)))];
           const hasUnknownValues = requestedValues.some((item) => !availableValues.includes(item));
           this.setFieldValue(targetRow, targetColumn.field, {
@@ -1636,7 +1755,8 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
           });
           if (control?.tagName === "SELECT") {
             const multiSelect = control as HTMLSelectElement;
-            for (const option of Array.from(multiSelect.options)) option.selected = selectedValues.includes(option.value);
+            for (const option of Array.from(multiSelect.options))
+              option.selected = selectedValues.includes(option.value);
             this.dispatchPasteInput(multiSelect);
             this.setFieldValue(targetRow, targetColumn.field, {
               __metadata: { type: "Collection(Edm.String)" },
@@ -1705,9 +1825,9 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
           control.checked = ["true", "1", "yes"].includes(normalized);
           this.dispatchPasteInput(control);
         } else if (control instanceof HTMLInputElement && control.type === "radio") {
-          const matchingRadio = Array.from(choice?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []).find(
-            (radio) => radio.value === value,
-          );
+          const matchingRadio = Array.from(
+            choice?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [],
+          ).find((radio) => radio.value === value);
           if (!matchingRadio || matchingRadio.disabled) {
             this.markPasteInvalid(targetColumn, targetRow);
             continue;
@@ -1751,7 +1871,8 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
             control.validity.rangeOverflow ||
             control.validity.rangeUnderflow ||
             control.validity.stepMismatch;
-          if (invalidControlValue || invalidNumericPaste || invalidNumericRange) this.markPasteInvalid(targetColumn, targetRow);
+          if (invalidControlValue || invalidNumericPaste || invalidNumericRange)
+            this.markPasteInvalid(targetColumn, targetRow);
         }
       }
     }
@@ -1821,11 +1942,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     }
   }
 
-  private clearPasteInvalid(
-    row: SharepointChoiceRow,
-    field: string,
-    fieldState?: SharepointChoiceFieldState,
-  ): void {
+  private clearPasteInvalid(row: SharepointChoiceRow, field: string, fieldState?: SharepointChoiceFieldState): void {
     const fieldStates = this._pasteFieldStates.get(row);
     const invalidState = fieldStates?.get(field);
     if (!invalidState) return;
@@ -1919,7 +2036,13 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       this._latestFieldStates.set(row, fieldStates);
     }
     fieldStates.set(col.field, event.state);
-    if (!this._handlingPaste && event.state.touched) this.clearPasteInvalid(row, col.field, event.state);
+    if (
+      !this._handlingPaste &&
+      event.state.touched &&
+      this._pasteFieldStates.get(row)?.has(col.field)
+    ) {
+      this.clearPasteInvalid(row, col.field, event.state);
+    }
     else this.updateRowEditState(col, row, event.state);
   }
 
@@ -2012,6 +2135,51 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
   private hasPasteError(row: SharepointChoiceRow, field?: string): boolean {
     return !!field && !!row._editState?.fields[field]?.errors["paste"];
+  }
+
+  /**
+   * Builds a user-facing explanation for an invalid, enabled edited field.
+   * @param row Row containing the edit state.
+   * @param field Field name, which may use dot notation for nested values.
+   * @returns A label and validation summary, or `undefined` if no message applies.
+   */
+  public invalidFieldMessage(row: SharepointChoiceRow, field?: string): string | undefined {
+    if (!field) return undefined;
+    const state = row._editState?.fields[field];
+    if (!state?.invalid || state.disabled) return undefined;
+
+    const label =
+      this.fields(this.selectedTab ?? "")
+        .flatMap((column) => (column.children?.length ? column.children : [column]))
+        .find((column) => column.field === field)?.headerName ?? field;
+    const errors = Object.keys(state.errors);
+    const descriptions = [...new Set(errors.map((error) => {
+      switch (error) {
+        case "paste":
+          return "pasted value is invalid";
+        case "required":
+        case "valueMissing":
+          return "a required value is missing";
+        case "pattern":
+        case "patternMismatch":
+          return "value does not match the required format";
+        case "min":
+        case "rangeUnderflow":
+          return "value is below the allowed minimum";
+        case "max":
+        case "rangeOverflow":
+          return "value is above the allowed maximum";
+        case "step":
+        case "stepMismatch":
+          return "value does not match the allowed increment";
+        case "typeMismatch":
+          return "value has an invalid format";
+        default:
+          return `value is invalid (${error})`;
+      }
+    }))];
+
+    return `${label}: ${descriptions.join("; ") || "value is invalid"}`;
   }
 
   // calculate the row hyperlink only if there isnt editable, cell click, row click or clicked first

@@ -66,11 +66,7 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       [attr.aria-label]="shareCopied ? 'Link copied' : 'Copy a link to this view'"
       [title]="shareCopied ? 'Link copied' : 'Copy a link to this view'"
       class="Share">
-      @if (shareCopied) {
-      &#10003;
-      } @else {
-      &#128279;
-      }
+      @if (shareCopied) { &#10003; } @else { &#128279; }
       <span class="sr-only">{{shareCopied ? 'Copied' : 'Share'}}</span>
     </button>
     }
@@ -534,11 +530,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         let childIndex = $index) { @let value = fieldValue(row, child.field); @let pointer = beingObserved(child); @let
         hl = pointer ? undefined : hlRow; @let type = getCellType(child, value);
         <td
-          [title]="value || ''"
+          [title]="invalidFieldMessage(row, child.field) || value || ''"
           [style.left.px]="pinnedLeft(child, columns)"
           [attr.data-column-field]="child.field"
-          [attr.aria-invalid]="hasPasteError(row, child.field) ? 'true' : null"
+          [attr.aria-invalid]="invalidFieldMessage(row, child.field) ? 'true' : null"
           [class.pinned]="isColumnPinned(child)"
+          [class.invalid-field]="invalidFieldMessage(row, child.field)"
           [class.paste-invalid]="hasPasteError(row, child.field)"
           [ngClass]="{'pointer': pointer, 'nowrap': child.nowrap, 'editable': child.spec && child.field, 'center': child.center || (type == 'date' && child.center !== false) || (type == 'number' && child.center !== false) || (type == 'boolean' && child.center !== false)}"
           (click)="handleCellClick(child, row, $event)"
@@ -587,11 +584,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         } } @else { @let value = fieldValue(row, col.field); @let pointer = beingObserved(col); @let hl = pointer ?
         undefined : hlRow; @let type = getCellType(col, value);
         <td
-          [title]="value || ''"
+          [title]="invalidFieldMessage(row, col.field) || value || ''"
           [style.left.px]="pinnedLeft(col, columns)"
           [attr.data-column-field]="col.field"
-          [attr.aria-invalid]="hasPasteError(row, col.field) ? 'true' : null"
+          [attr.aria-invalid]="invalidFieldMessage(row, col.field) ? 'true' : null"
           [class.pinned]="isColumnPinned(col)"
+          [class.invalid-field]="invalidFieldMessage(row, col.field)"
           [class.paste-invalid]="hasPasteError(row, col.field)"
           [ngClass]="{'pointer': pointer, 'nowrap': col.nowrap, 'editable': col.spec && col.field, 'center': col.center || (type == 'date' && col.center !== false) || (type == 'number' && col.center !== false) || (type == 'boolean' && col.center !== false)}"
           (click)="handleCellClick(col, row, $event)"

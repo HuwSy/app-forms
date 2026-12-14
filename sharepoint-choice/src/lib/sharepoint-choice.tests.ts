@@ -364,6 +364,7 @@ describe("zoneless OnPush rendering", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await fixture.whenStable();
     expect(row["Title"]).toBe("");
+    fixture.detectChanges();
 
     expect(row._editState).toMatchObject({
       complete: false,
@@ -371,13 +372,30 @@ describe("zoneless OnPush rendering", () => {
       invalid: true,
       fields: { Title: { dirty: true, invalid: true } },
     });
+    const invalidCell = fixture.nativeElement.querySelector(
+      'tbody td[role="cell"][data-column-field="Title"]',
+    ) as HTMLTableCellElement;
+    expect(invalidCell.classList.contains("invalid-field")).toBe(true);
+    expect(invalidCell.getAttribute("aria-invalid")).toBe("true");
+    expect(invalidCell.title).toContain("Title: a required value is missing");
+    input.value = "Corrected";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row._editState).toMatchObject({
+      invalid: false,
+      fields: { Title: { valid: true, invalid: false } },
+    });
+    expect(invalidCell.classList.contains("invalid-field")).toBe(false);
+    expect(invalidCell.getAttribute("aria-invalid")).toBeNull();
     expect(Object.keys(row)).not.toContain("_editState");
     expect(rowStateChanges.at(-1)).toMatchObject({
       row,
       tab: "Records",
       field: "Title",
-      fieldState: { dirty: true, invalid: true },
-      state: { complete: false, dirty: true, invalid: true },
+      fieldState: { dirty: true, invalid: false },
+      state: { complete: false, dirty: true, invalid: false },
     });
 
     table.allData = { Records: [row] };
