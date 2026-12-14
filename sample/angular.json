@@ -28,10 +28,7 @@
                 "input": "public"
               }
             ],
-            "styles": [
-              "src/styles.scss",
-              "node_modules/sharepoint-choice/lib/styles.scss"
-            ],
+            "styles": ["src/styles.scss", "node_modules/sharepoint-choice/lib/styles.scss"],
             "scripts": []
           },
           "configurations": {
@@ -71,17 +68,14 @@
             }
           },
           "options": {
-            "allowedHosts": [
-              "localhost",
-              "*.sharepoint.com"
-            ],
+            "allowedHosts": ["localhost", "*.sharepoint.com"],
             "headers": {
-              "Access-Control-Allow-Origin": "https://*.sharepoint.com",
+              "Access-Control-Allow-Origin": "*",
               "Access-Control-Allow-Methods": "GET, OPTIONS",
               "Access-Control-Allow-Headers": "*"
             },
-            "sslKey": "./localhost.key",
-            "sslCert": "./localhost.crt"
+            "sslKey": "../../localhost.key",
+            "sslCert": "../../localhost.crt"
           },
           "defaultConfiguration": "development"
         },
