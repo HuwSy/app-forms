@@ -21,7 +21,7 @@ var loadComponents = () => {
     bootstrapApplication(component.com, {
         providers: [provideZonelessChangeDetection(), {provide: ErrorHandler, useClass: SharepointChoiceLogging}]
       })
-      .catch((err) => console.error(err));
+      .catch((err: any) => console.error(err));
   });
   if (!loading)
     setTimeout(loadComponents, 500);
