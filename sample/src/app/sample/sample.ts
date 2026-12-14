@@ -1,374 +1,230 @@
-import { Component, Input, OnInit } from '@angular/core';
-import { SharepointChoiceUtils, SharepointChoiceLogging } from 'sharepoint-choice';
-
-import { ElementRef, ChangeDetectorRef } from '@angular/core';
+import { ChangeDetectorRef, Component, ElementRef, Input, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { SharepointChoiceComponent, SharepointChoiceTable } from 'sharepoint-choice';
+import {
+  SharepointChoiceComponent,
+  SharepointChoiceLogging,
+  SharepointChoiceTable,
+  SharepointChoiceUtils,
+} from 'sharepoint-choice';
+import type {
+  SharepointChoiceExportOptions,
+  SharepointChoiceField,
+  SharepointChoiceFileOptions,
+  SharepointChoiceForm,
+  SharepointChoiceList,
+  SharepointChoicePermission,
+  SharepointChoiceRow,
+  SharepointChoiceRowChild,
+  SharepointChoiceRowClickHandler,
+  SharepointChoiceTabs,
+} from 'sharepoint-choice';
 
-import "@pnp/sp/webs";
-import "@pnp/sp/lists";
-import "@pnp/sp/items";
-import "@pnp/sp/site-groups";
+import '@pnp/sp/webs';
+import '@pnp/sp/lists';
+import '@pnp/sp/items';
+import '@pnp/sp/site-groups';
+
+interface SampleField {
+  name: string;
+  definition: SharepointChoiceField;
+}
 
 @Component({
   selector: 'app-sample',
   templateUrl: './sample.html',
   styleUrls: ['./sample.scss'],
   standalone: true,
-  imports: [
-    CommonModule,
-    FormsModule,
-    SharepointChoiceComponent,
-    SharepointChoiceTable
-  ]
+  imports: [CommonModule, FormsModule, SharepointChoiceComponent, SharepointChoiceTable],
 })
 export class SampleComponent implements OnInit {
-  @Input() description!: string;
-  @Input() context!: string;
+  @Input() description = 'SharePoint list controls in Angular';
+  @Input() context = '';
 
-  // Common
-  dashboard:boolean = true;
-  userId:number = 0;
-  perm:any[string] = {};
-  list:string = 'List';
-  spec:any[string] = {};
-  
-  private _spUtils: SharepointChoiceUtils;
-  private _log: SharepointChoiceLogging;
-
-  // Dashboard
-  loading:boolean = true;
-  data:any = [];
-  search:any = {};
-  allEditing = false;
-
-  // Form
-  form:any[string] = {Status: 'Draft'};
-  versions:any = [];
-  uned:any[string] = {};
-  stage:string = 'View';
-  tabs = [
-    {tab: 'New', display: 'Submission', status: 'Draft', owner: 'Visitors'},
-    {tab: 'Close', display: 'Close', status: 'Closing', owner: 'Members'},
-    {tab: 'Audit', display: 'Completed', status: 'Completed', owner: null}
+  readonly columns = [
+    { headerName: 'ID', field: 'Id', width: 80 },
+    { headerName: 'Title', field: 'Title', cellClicked: (row: SharepointChoiceRow) => this.openDetails(row) },
+    { headerName: 'Created', field: 'Created' },
+    { headerName: 'Modified', field: 'Modified' },
   ];
-  files:any = {Submission: {results:[]}};
-
-  titleSearch = {
-    parent: this,
-    search: async (text: string) => {
-      // return matching rows for inline search
-      return [
-        { Title: 'Alpha' },
-        { Title: 'Beta' },
-        { Title: 'Gamma' }
-      ].filter(x => x.Title.toLowerCase().includes(text.toLowerCase()));
-    },
-    select: async (row: any) => {
-      console.log('selected row', row);
-    }
+  readonly exportOptions: SharepointChoiceExportOptions = {
+    fileName: (context) => `${context.tab}.xlsx`,
+    sourceRows: 'filtered',
   };
-
-  fileOptions = {
+  readonly fileOptions: SharepointChoiceFileOptions = {
     extract: true,
     check: true,
-    accept: '.pdf,.docx,.xlsx',
+    accept: '.pdf,.docx,.xlsx,.zip,.eml,.msg',
     download: true,
     uploadonly: false,
-    archive: 'Archived',
-    view: 0,
-    doctypes: ['Invoice', 'Contract'],
-    doctype: 'DocumentType',
-    notes: 'Notes',
-    spec: {
-      DocumentType: {
-        TypeAsString: 'Choice',
-        InternalName: 'DocumentType',
-        Title: 'Document Type',
-        Choices: ['Invoice', 'Contract', 'Receipt']
-      },
-      Notes: {
-        TypeAsString: 'Text',
-        InternalName: 'Notes',
-        Title: 'Notes'
-      },
-      Archived: {
-        TypeAsString: 'Boolean',
-        InternalName: 'Archived',
-        Title: 'Archived'
-      }
-    }
   };
-  
-  constructor(private elRef: ElementRef, private chRef: ChangeDetectorRef) {
-    // read attribute as Component bind doesnt trigger @Input
-    this.description = this.description || this.elRef.nativeElement.getAttribute('description');
-    this.context = this.context || this.elRef.nativeElement.getAttribute('context');
-    this._spUtils = new SharepointChoiceUtils(this.context);
-    this._log = new SharepointChoiceLogging();
+  readonly rowClicked: SharepointChoiceRowClickHandler = (row) => {
+    this.statusMessage = `Selected item ${this.itemId(row) ?? '(unknown ID)'}.`;
+    return true;
+  };
+
+  listTitle = new URLSearchParams(document.location.search).get('list')?.trim() || 'List';
+  loading = true;
+  saving = false;
+  isFormVisible = false;
+  errorMessage: string | undefined;
+  statusMessage: string | undefined;
+  searchText = '';
+  search: SharepointChoiceRowChild = {};
+  selectedCount = 0;
+  tableData: SharepointChoiceTabs = { 'List items': [] };
+  fields: SharepointChoiceList = {};
+  permissions: SharepointChoicePermission = { userId: 0, perms: {} };
+  selectedRow: SharepointChoiceRow | undefined;
+  form: SharepointChoiceForm = {};
+  private originalForm: SharepointChoiceForm = {};
+  private modalResolve: ((refresh: boolean) => void) | undefined;
+
+  private readonly sharepoint: SharepointChoiceUtils;
+  private readonly logger = new SharepointChoiceLogging();
+
+  constructor(
+    element: ElementRef<HTMLElement>,
+    private readonly changeDetector: ChangeDetectorRef,
+  ) {
+    this.description = this.description || element.nativeElement.getAttribute('description') || 'SharePoint list controls in Angular';
+    this.context = this.context || element.nativeElement.getAttribute('context') || '';
+    this.sharepoint = new SharepointChoiceUtils(this.context);
   }
 
-  async ngOnInit() {
+  get editableFields(): SampleField[] {
+    return Object.entries(this.fields)
+      .filter(
+        ([name, field]) =>
+          field.ReadOnlyField !== true &&
+          field.TypeAsString !== undefined &&
+          name !== 'ID' &&
+          name !== 'Id',
+      )
+      .map(([name, definition]) => ({ name, definition }));
+  }
+
+  async ngOnInit(): Promise<void> {
+    await this.loadList();
+  }
+
+  async loadList(): Promise<void> {
+    this.loading = true;
+    this.errorMessage = undefined;
+    this.statusMessage = undefined;
+    this.changeDetector.detectChanges();
+
     try {
-      for (var f in this.tabs)
-        this.files[this.tabs[f].tab] = {results:[]};
-  
-      var id = parseInt(this._spUtils.param('aid') || '0');
-      this.dashboard = !(id > 0 || id === 0);
-      
-      this.stage = (id > 0 ? 'View' : 'New');
-  
-      let p = await this._spUtils.permissions();
-      this.userId = p.userId; 
-      this.perm = p.perms;
-      this.chRef.detectChanges();
-      
-      let s = await this._spUtils.fields(this.list);
-      this.spec = s;
-      this.chRef.detectChanges();
-      
-      if (this.dashboard)
-        this.loadData(false);
-      else
-        this.loadForm(id);
-    } catch (e) {
-      this._log.handleError(e);
-    }
-  }
+      const [fields, permissions, rows] = await Promise.all([
+        this.sharepoint.fields(this.listTitle),
+        this.sharepoint.permissions(),
+        this.sharepoint.listItems<SharepointChoiceRow>(this.listTitle, {
+          select: ['Id', 'Title', 'Created', 'Modified'],
+          orderBy: { field: 'Modified', ascending: false },
+          pageSize: 100,
+        }),
+      ]);
 
-  loadForm(id) {
-    this.moreData();
-    if (id <= 0)
-      return;
-    this._spUtils.data(id, this.list).then(async d => {
-      this.form = d;
-      this.uned = JSON.parse(JSON.stringify(this.form));
+      this.fields = fields;
+      this.permissions = permissions;
+      this.tableData = { 'List items': rows };
+    } catch (error: unknown) {
+      this.reportError(error);
+    } finally {
       this.loading = false;
-      this.chRef.detectChanges();
-        
-      this._spUtils.version(id, this.list).then(d => {
-        this.versions = d;
-        this.chRef.detectChanges();
-      });
-  
-      var f = await this.getFolder();
-      if (f != null)
-        for (var o in this.files)
-          this.files[o].results = await this._spUtils.getFiles(f, o);
-        this.chRef.detectChanges();
-    });
-  }
-
-  async loadData(restart: boolean) {
-    this.data = await this._spUtils.sp.web.lists.getByTitle(this.list).items.filter(``).select("Id", "Created", "Title", "Modified").orderBy("Modified", true).top(5000)();
-    this.loading = false;
-    this.chRef.detectChanges();
-  }
-
-  // additional choice data via api
-  async moreData(): Promise<any> {
-    var results:any[any] = await this._spUtils.callApi('',
-      '',
-      '',
-      '',
-      'GET',
-      null,
-      'json');
-
-    results.forEach(d => {
-      this.spec.Choices.push(d);
-    });
-    
-    this.chRef.detectChanges();
-  }
-
-  lookupSearch = {
-    search: async (query: string) => {
-      const r = await this._spUtils.search(query, 20);
-      return r.PrimarySearchResults.map((x:any) => ({
-        Id: x.Id,
-        Title: x.Title
-      }));
-    },
-    select: (item: any) => {
-      this.form.LookupField = item;
+      this.changeDetector.detectChanges();
     }
-  };
-  
-  // add subtract repeating sections
-  add(f):void {
-    if (!this.form[f])
-      this.form[f] = [];
-    this.form[f].push({});
-  }
-  sub(f, i:number):void {
-    this.form[f].splice(i,1);
-    if (this.form[f].length == 0)
-      this.form[f] = null;
   }
 
-  // override required
-  required(x:string): string {
-    var r = JSON.stringify({Required: true});
-    if (x == 'Title' && this.stage != 'New')
-      return r;
-    return '';
+  updateSearch(): void {
+    const title = this.searchText.trim();
+    this.search = title ? { Title: title } : {};
   }
 
-  async getFolder(needsCreating?:boolean) {
-    if (this.form.Storage && this.form.Storage.Url)
-      return this.form.Storage.Url;
-    
-    let root = await this._spUtils.getRoot('Documents');
-    let path = `${root}/${this.form.Id}`;
-
-    if (needsCreating)
-      await this._spUtils.ensurePath(path, this._spUtils.context.length < 2 ? 2 : 4);
-
-    return document.location.origin + path;
+  onSelected(event: { data: SharepointChoiceRow[]; tab: string | undefined }): void {
+    this.selectedCount = event.data.length;
   }
 
-  async saveFiles(o:string) {
-    if (this.form.Storage.Url == null)
+  onCleared(): void {
+    this.searchText = '';
+    this.search = {};
+  }
+
+  onClicked(event: { row: SharepointChoiceRow; target: HTMLElement | EventTarget | undefined }): void {
+    this.statusMessage = `Table action received for item ${this.itemId(event.row) ?? '(unknown ID)'}.`;
+  }
+
+  startNewItem(): void {
+    this.form = { Title: '' };
+    this.originalForm = {};
+    this.isFormVisible = true;
+    this.statusMessage = undefined;
+  }
+
+  async editSelectedItem(): Promise<void> {
+    const row = this.selectedRow;
+    const id = row ? this.itemId(row) : undefined;
+    if (id === undefined) {
+      this.errorMessage = 'The selected row does not contain a valid SharePoint item ID.';
       return;
-    
-    var req = {Url: `${document.location.href.split('?')[0]}?aid=${this.form.Id}`, Description: `REF ${this.form.Id}`};
-
-    await this._spUtils.ensurePath(this.form.Storage.Url + '/' + o, this._spUtils.context.length < 2 ? 2 : 4);
-
-    await this._spUtils.saveFiles(this.form.Storage.Url, o, req, this.files[o], undefined);
-    
-    this.chRef.detectChanges();
-  }
-
-  neededStage(stage:string):boolean {
-    if (this.stage == stage)
-      return true;
-    switch (stage) {
     }
-    return true;
-  }
 
-  enterKey(e):void {
-    if (e.srcElement.tagName != 'TEXTAREA')
-      e.preventDefault();
-  }
-
-  hyperlink(rowData) {
-    return "?aid="+rowData.Id;
-  }
-  
-  rowClicked = async (rowData: any, target: HTMLElement | EventTarget | undefined) => {
-    console.log('rowClicked callback', rowData, target);
-    return true;
-  };
-  
-  onSelected(event: { data: any[]; tab: string | undefined }) {
-    console.log('selected output', event);
-  }
-
-  onCleared() {
-    this.search.Title = undefined;
-  }
-
-  onClicked(event: { row: any; target: HTMLElement | EventTarget | undefined }) {
-    console.log('clicked output', event);
-  }
-
-  hasPermission():boolean {
     try {
-      // some status have no matching tab stages
-      switch (this.form.Status) {
-        case 'Reject':
-        case 'Completed':
-          return false;
-      }
-      // is the owner of the task group
-      return this.perm[this.tabs.filter(tab => tab.tab == this.stage)[0]?.owner ?? ''];
-    } catch (e) {
-      return false;
+      const item = await this.sharepoint.data(id, this.listTitle);
+      this.form = item;
+      this.originalForm = structuredClone(item);
+      this.isFormVisible = true;
+      this.closeDetails();
+      this.errorMessage = undefined;
+    } catch (error: unknown) {
+      this.reportError(error);
     }
   }
 
-  // save
-  async save(status):Promise<void> {
+  async saveItem(): Promise<void> {
+    if (this.saving) return;
+
+    this.saving = true;
+    this.errorMessage = undefined;
     try {
-      if (this.stage == 'View')
-        return;
-  
-      this.form.Audit = status == 'Unread' ? 'Unread' : status ? 'Completed' : 'Updated';
-      if (status == 'Unread')
-        status = undefined;
-  
-      this.form.Id = await this._spUtils.save(this.form, this.uned, this.list);
-      
-      this.chRef.detectChanges();
-  
-      this.versions = await this._spUtils.version(this.form.Id, this.list);
-  
-      // handle approval of task for next stage
-      switch (status) {
-        case 'Approved':
-          this.form.Rejection = null;
-          for (var i = 0; i < this.tabs.length; i++)
-            if (this.tabs[i].status == this.form.Status)
-              break;
-          for (i++; i < this.tabs.length; i++)
-            if (this.neededStage(this.tabs[i].tab)) {
-              status = this.tabs[i].status;
-              break;
-            }
-          break;
-        case 'Reject':
-          var reason = prompt("Please provide a rejection reason:");
-          if (reason == null || reason == '')
-            return;
-          this.form.Rejection = `${this.versions[0].Editor.LookupValue} (${(new Date()).toString().split(' GMT')[0]}): ${reason}`;
-          for (var i = 0; i < this.tabs.length; i++)
-            if (this.tabs[i].status == this.form.Status)
-              break;
-          for (i--; i >= 0; i--)
-            if (this.neededStage(this.tabs[i].tab)) {
-              status = this.tabs[i].status;
-              break;
-            }
-          break;
-      }
-      
-      // if no folder path calculate and save to request
-      if (!this.form.Storage || !this.form.Storage.Url) {
-        // may fail to save on long paths, continue anyway
-        this.form.Storage = {Url: await this.getFolder(true), Description: 'here'};
-        if (this.form.Storage.Url != null)
-          await this._spUtils.sp.web.lists.getByTitle(this.list).items.getById(this.form.Id).update({ Storage: this.form.Storage });
-      }
-  
-      // save relevant files
-      for (var o in this.files)
-        if (this.files[o].results.length > 0)
-          await this.saveFiles(o);
-  
-      await this._spUtils.save(this.form, this.uned, this.list);
-  
-      if (this.hasPermission() && this.form.Rejection == null) {
-        document.location.href = `${document.location.href.split('?')[0]}?aid=${this.form.Id}`;
-        return;
-      }
-  
-      this.chRef.detectChanges();
-      this.close();
-    } catch (e) {
-      this._log.handleError({
-        error: e,
-        form: this.form,
-        files: this.files
-      });
+      const id = await this.sharepoint.save(this.form, this.originalForm, this.listTitle);
+      this.isFormVisible = false;
+      await this.loadList();
+      this.statusMessage = `Saved item ${id}.`;
+    } catch (error: unknown) {
+      this.reportError(error);
+    } finally {
+      this.saving = false;
+      this.changeDetector.detectChanges();
     }
   }
 
-  // close
-  close(): void {
-    document.location.href = document.location.href.split('?')[0];
+  cancelForm(): void {
+    this.isFormVisible = false;
+  }
+
+  openDetails = (row: SharepointChoiceRow): Promise<boolean> =>
+    new Promise((resolve) => {
+      this.selectedRow = row;
+      this.modalResolve = resolve;
+      this.changeDetector.detectChanges();
+    });
+
+  closeDetails(): void {
+    const resolve = this.modalResolve;
+    this.modalResolve = undefined;
+    this.selectedRow = undefined;
+    resolve?.(false);
+    this.changeDetector.detectChanges();
+  }
+
+  itemId(row: SharepointChoiceRow): number | undefined {
+    const id = row['Id'];
+    return typeof id === 'number' && Number.isInteger(id) ? id : undefined;
+  }
+
+  private reportError(error: unknown): void {
+    this.errorMessage = error instanceof Error ? error.message : String(error);
+    this.logger.handleError(error);
   }
 }
