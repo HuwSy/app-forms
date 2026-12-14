@@ -3,15 +3,15 @@
   "version": "0.0.8",
   "scripts": {
     "ng": "ng",
-    "spc": "cd ../sharepoint-choice && npm install && npm run build && cd ../sample",
-    "start": "ng serve",
+    "start": "ng serve --configuration development",
     "bundle": "ng build --aot --delete-output-path --output-hashing=none"
   },
   "dependencies": {
-    "sharepoint-choice": "file:../sharepoint-choice/dist/sharepoint-choice"
+    "sharepoint-choice": "file:../sharepoint-choice"
   },
   "devDependencies": {
     "@angular/build": "^22",
-    "@angular/cli": "^22"
+    "@angular/cli": "^22",
+    "@types/office-js": "^1"
   }
 }
