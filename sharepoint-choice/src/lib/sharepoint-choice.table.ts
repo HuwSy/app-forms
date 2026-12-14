@@ -74,6 +74,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isSharepointChoiceRowValue(value: unknown): value is SharepointChoiceRowValue {
+  if (value == null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (value instanceof Date) return Number.isFinite(value.getTime());
+  return isRecord(value) && Object.values(value).every(isSharepointChoiceRowValue);
+}
+
+function isSharepointChoiceRowChild(value: unknown): value is SharepointChoiceRowChild {
+  return isRecord(value) && Object.values(value).every(isSharepointChoiceRowValue);
+}
+
 function isSharepointChoiceColumn(value: unknown): value is SharepointChoiceColumn {
   if (!isRecord(value)) return false;
 
@@ -166,6 +177,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
     // Clear cache when data changes
     this.invalidateRows(true);
+    this.applySharedPageNumber();
     this.chRef.markForCheck();
   }
   get allData(): SharepointChoiceTabs {
@@ -177,6 +189,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   // all columns
   @Input() set allCols(value: SharepointChoiceColumn[]) {
     this._allCols = this.normalizeColumns(value);
+    this.applySharedColumnWidths();
     // Clear cache when columns change
     this._colsCache.clear();
     this._nodeCache.clear();
@@ -320,9 +333,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     });
   }
 
-  private normalizeTabs(
-    value: unknown,
-  ): { names: string[]; classes: Map<string, string> } | undefined {
+  private normalizeTabs(value: unknown): { names: string[]; classes: Map<string, string> } | undefined {
     if (value == null) return undefined;
     if (!Array.isArray(value)) {
       this.reportInvalidInput("allTabs", "an array of tab names or tab definitions", value);
@@ -485,6 +496,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     }
     this._loading = value === true;
     this.invalidateRows();
+    this.applySharedPageNumber();
     this.chRef.markForCheck();
   }
   get loading(): boolean {
@@ -515,9 +527,11 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     else if (storedPageSize != null)
       this.reportInvalidInput("pageSize", "a finite number greater than or equal to 1", storedPageSize);
 
+    this.restoreSharedState();
+
     // trigger setter to apply search filter to all data and reset caches
     this.allData = this._allDataIn;
-    this.invalidateRows(true);
+    this.invalidateRows();
 
     this.debounceAndMark();
   }
@@ -585,6 +599,10 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return this._pageNumber || 1;
   }
   private _pageNumber?: number;
+  private _sharedPageNumber?: number;
+  private _sharedColumnWidths?: Map<string, number>;
+  private _sharedSearchIncluded = false;
+  private _shareInputsInitialized = false;
 
   editColumns = false;
   excelIcon: string = ExcelIcon;
@@ -699,6 +717,9 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
         console.log("SharepointChoiceTable.ngOnInit storage load error: Size", error);
       }
     this.restoreSharedState();
+    if (this._sharedSearchIncluded) this.allData = this._allDataIn;
+    this.applySharedPageNumber();
+    this._shareInputsInitialized = true;
     if (this.selectedTab) this.emitSelection();
   }
 
@@ -1069,9 +1090,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     const table = this.tableElement?.nativeElement;
     const selectionWidth =
       table?.querySelector<HTMLTableCellElement>("thead th[data-selection-column]")?.offsetWidth ?? 0;
-    const leafColumns = visibleColumns.flatMap((column) =>
-      column.children?.length ? column.children : [column],
-    );
+    const leafColumns = visibleColumns.flatMap((column) => (column.children?.length ? column.children : [column]));
     const fieldIndex = leafColumns.findIndex((column) => column.field === col.field);
     if (fieldIndex < 0) return selectionWidth;
     const pinnedFields = this.pinnedColumns[this.selectedTab] || [];
@@ -1227,6 +1246,9 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
           hiddenColumns: this.hiddenColumns,
           pinnedColumns: this.pinnedColumns,
           pageSize: this.pageSize,
+          pageNumber: this.pageNumber,
+          search: this.search ?? null,
+          columnWidths: this.getColumnWidths(),
         }),
       );
       await navigator.clipboard.writeText(url.toString());
@@ -1241,7 +1263,47 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     }
   }
 
+  private getColumnWidths(): Array<{ field: string; width: number }> {
+    const widths: Array<{ field: string; width: number }> = [];
+    const collect = (columns: SharepointChoiceColumn[]) => {
+      for (const column of columns) {
+        if (column.field && typeof column.width === "number" && Number.isFinite(column.width))
+          widths.push({ field: column.field, width: column.width });
+        if (column.children) collect(column.children);
+      }
+    };
+    collect(this.allCols);
+    return widths;
+  }
+
+  private applySharedColumnWidths(): void {
+    if (!this._sharedColumnWidths || this.allCols.length === 0) return;
+
+    const apply = (columns: SharepointChoiceColumn[]) => {
+      for (const column of columns) {
+        const width = column.field ? this._sharedColumnWidths?.get(column.field) : undefined;
+        if (width !== undefined) column.width = width;
+        if (column.children) apply(column.children);
+      }
+    };
+    apply(this.allCols);
+    this._sharedColumnWidths = undefined;
+    this._colsCache.clear();
+  }
+
+  private applySharedPageNumber(): void {
+    const requestedPage = this._sharedPageNumber;
+    if (requestedPage === undefined || this.loading) return;
+
+    const rowCount = this.selectedTab ? this.rows(this.selectedTab).length : 0;
+    const pageCount = Math.max(1, Math.ceil(rowCount / this.pageSize));
+    this.pageNumber = Math.min(requestedPage, pageCount);
+    this._sharedPageNumber = undefined;
+  }
+
   private restoreSharedState(): void {
+    if (this._shareInputsInitialized) return;
+
     const serialized = new URL(window.location.href).searchParams.get("spc-table");
     if (!serialized) return;
 
@@ -1249,16 +1311,69 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       const state: unknown = JSON.parse(serialized);
       if (!isRecord(state) || state["prefix"] !== this.prefix) return;
 
-      if (state["sort"] !== undefined) this.sort = this.normalizeSort(state["sort"]);
-      if (state["filter"] !== undefined) this.filter = this.normalizeFilter(state["filter"]);
-      if (state["columnOrder"] !== undefined)
-        this.columnOrder = this.normalizeStringArrayMap(state["columnOrder"], "columnOrder");
-      if (state["hiddenColumns"] !== undefined)
-        this.hiddenColumns = this.normalizeStringArrayMap(state["hiddenColumns"], "hiddenColumns");
-      if (state["pinnedColumns"] !== undefined)
-        this.pinnedColumns = this.normalizeStringArrayMap(state["pinnedColumns"], "pinnedColumns");
-      if (typeof state["selectedTab"] === "string") this.selectedTab = state["selectedTab"];
-      if (state["pageSize"] !== undefined) this.pageSize = this.normalizePageSize(state["pageSize"]);
+      if (state["sort"] !== undefined) {
+        this._sort = this.normalizeSort(state["sort"]);
+        this.setStorage("Sort", this._sort);
+      }
+      if (state["filter"] !== undefined) {
+        this._filter = this.normalizeFilter(state["filter"]);
+        this.setStorage("Filter", this._filter);
+      }
+      if (state["columnOrder"] !== undefined) {
+        this._columnOrder = this.normalizeStringArrayMap(state["columnOrder"], "columnOrder");
+        this.setStorage("Order", this._columnOrder);
+      }
+      if (state["hiddenColumns"] !== undefined) {
+        this._hiddenColumns = this.normalizeStringArrayMap(state["hiddenColumns"], "hiddenColumns");
+        this.setStorage("Hide", this._hiddenColumns);
+      }
+      if (state["pinnedColumns"] !== undefined) {
+        this._pinnedColumns = this.normalizeStringArrayMap(state["pinnedColumns"], "pinnedColumns");
+        this.setStorage("Pin", this._pinnedColumns);
+      }
+      if (typeof state["selectedTab"] === "string") {
+        this._selectedTab = state["selectedTab"];
+        this.setStorage("Tab", this._selectedTab);
+      }
+      if (state["pageSize"] !== undefined) {
+        this._pageSize = this.normalizePageSize(state["pageSize"]);
+        this.setStorage("Size", this._pageSize);
+      }
+      if (Object.hasOwn(state, "pageNumber")) {
+        const pageNumber = state["pageNumber"];
+        if (typeof pageNumber === "number" && Number.isSafeInteger(pageNumber) && pageNumber >= 1)
+          this._sharedPageNumber = pageNumber;
+        else this.reportInvalidInput('sharedState["pageNumber"]', "a positive safe integer", pageNumber);
+      }
+      if (Object.hasOwn(state, "search")) {
+        this._sharedSearchIncluded = true;
+        if (state["search"] === null) this._search = undefined;
+        else if (isSharepointChoiceRowChild(state["search"])) this._search = state["search"];
+        else {
+          this._sharedSearchIncluded = false;
+          this.reportInvalidInput('sharedState["search"]', "a search object or null", state["search"]);
+        }
+      }
+      if (Array.isArray(state["columnWidths"])) {
+        const widths = new Map<string, number>();
+        for (const entry of state["columnWidths"]) {
+          if (
+            isRecord(entry) &&
+            typeof entry["field"] === "string" &&
+            typeof entry["width"] === "number" &&
+            Number.isFinite(entry["width"]) &&
+            entry["width"] > 0
+          ) {
+            widths.set(entry["field"], entry["width"]);
+          }
+        }
+        this._sharedColumnWidths = widths;
+        this.applySharedColumnWidths();
+      }
+
+      this.pageNumber = 1;
+      this._colsCache.clear();
+      this.invalidateRows(true);
     } catch (error) {
       this.errorHandler.handleError(error);
     }
@@ -1468,9 +1583,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     const tableElement = cell instanceof HTMLElement ? cell.closest("table") : null;
     if (!tab || !tableElement) return;
 
-    const visibleColumns = this.fields(tab).flatMap((column) =>
-      column.children?.length ? column.children : [column],
-    );
+    const visibleColumns = this.fields(tab).flatMap((column) => (column.children?.length ? column.children : [column]));
     const startColumn = visibleColumns.findIndex((column) => column.field === col.field);
     const visibleRows = this.currentPageRows(this.rows(tab));
     const startRow = visibleRows.indexOf(row);
@@ -1482,14 +1595,18 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       const cells = renderedRows[startRow + rowOffset]?.querySelectorAll<HTMLTableCellElement>("td[role='cell']");
       if (!cells) continue;
 
-      for (let columnOffset = 0; columnOffset < pastedRow.length && startColumn + columnOffset < visibleColumns.length; columnOffset++) {
+      for (
+        let columnOffset = 0;
+        columnOffset < pastedRow.length && startColumn + columnOffset < visibleColumns.length;
+        columnOffset++
+      ) {
         const targetColumn = visibleColumns[startColumn + columnOffset]!;
         if (!targetColumn.field || !targetColumn.spec) continue;
 
         const choice = cells[startColumn + columnOffset]?.querySelector("app-choice");
-        const control = choice?.querySelector<
-          HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-        >("input:not([type='hidden']):not([name$='_Search']):not([name$='_Validator']), select, textarea");
+        const control = choice?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+          "input:not([type='hidden']):not([name$='_Search']):not([name$='_Validator']), select, textarea",
+        );
         if (!control || control.disabled || ("readOnly" in control && control.readOnly)) continue;
 
         const value = pastedRow[columnOffset]!;

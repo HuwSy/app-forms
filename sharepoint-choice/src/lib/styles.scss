@@ -236,13 +236,46 @@ a.fc-event {
     color: inherit;
     font: inherit;
     cursor: pointer;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .FilterToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1;
+    vertical-align: middle;
+  }
+
+  .FilterToggle:hover,
+  .HelpToggle:hover,
+  .RowSelection:hover,
+  .SortByDate:hover {
+    background: transparent;
+    color: inherit;
+  }
+
+  .HelpToggle {
+    margin-left: 4px;
+    padding: 0 2px;
+    vertical-align: baseline;
   }
 
   .FilterToggle:focus-visible,
   .RowSelection:focus-visible,
   .SuggestionCancel:focus-visible,
   .HelpToggle:focus-visible,
-  .SortByDate:focus-visible {
+  .SortByDate:focus-visible,
+  .FileAction:focus-visible,
+  .TableActions button:focus-visible,
+  .Modal .Close:focus-visible,
+  .people > span > button:focus-visible {
     outline: 3px solid #005a9e;
     outline-offset: 2px;
   }
@@ -255,13 +288,53 @@ a.fc-event {
   }
 
   .RowSelection {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
     min-width: 24px;
-    padding: 2px;
+    height: 24px;
+    padding: 0;
+    line-height: 1;
   }
 
   .SortByDate {
     padding: 0;
     text-align: left;
+  }
+
+  .FileAction {
+    padding: 2px 4px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .FileAction:hover {
+    background: transparent;
+  }
+
+  .people > span > button {
+    margin-left: 4px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 1;
+    vertical-align: middle;
+    box-shadow: none;
+  }
+
+  .people > span > button:hover {
+    background: transparent;
+    color: inherit;
   }
 
   h3 {
@@ -429,17 +502,27 @@ a.fc-event {
     }
   }
 
-  li > button {
+  .Tabs li > button {
     display: block;
     width: 100%;
     height: 100%;
+    box-sizing: border-box;
+    margin: 0;
     padding: 0;
     border: 0;
+    border-radius: 0;
     background: transparent;
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
+    box-shadow: none;
+  }
+
+  .Tabs li > button:hover {
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
   }
 
   li > button:focus-visible,
@@ -672,10 +755,47 @@ a.fc-event {
 
           * {
             width: 100%;
+            box-sizing: border-box;
           }
 
           button {
             margin: auto;
+          }
+
+          .FilterActions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            margin-bottom: 4px;
+          }
+
+          .PinToggle {
+            display: block;
+            width: 28px;
+            min-width: 28px;
+            height: 28px;
+            padding: 2px;
+            margin: 0;
+            border-radius: 50%;
+            font-size: 16px;
+            line-height: 1;
+          }
+
+          .PinToggle[aria-pressed="true"] {
+            background-color: #20476b;
+            color: white;
+          }
+
+          .FilterClose {
+            display: block;
+            width: 28px;
+            min-width: 28px;
+            height: 28px;
+            padding: 2px;
+            margin: 0 0 0 auto;
+            font-size: 16px;
+            line-height: 1;
           }
         }
 
@@ -699,10 +819,11 @@ a.fc-event {
         z-index: 11;
       }
 
-      td.pinned {
+      th[data-selection-column] {
         position: sticky;
-        z-index: 1;
-        background-color: inherit;
+        left: 0;
+        z-index: 12;
+        background-color: #f7f7f7;
       }
 
       th.reorderable {
@@ -758,6 +879,39 @@ a.fc-event {
       }
 
       tr.dirty:hover {
+        background-color: rgba(253, 185, 20, 0.35) !important;
+      }
+
+      td.pinned {
+        position: sticky;
+        z-index: 1;
+        background-color: white;
+      }
+
+      td[data-selection-column] {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        background-color: white;
+      }
+
+      tr:hover td.pinned,
+      tr:hover td[data-selection-column] {
+        background-color: #ddd !important;
+      }
+
+      tr.selected td.pinned,
+      tr.selected td[data-selection-column] {
+        background-color: rgba(1, 1, 1, 0.1);
+      }
+
+      tr.dirty td.pinned,
+      tr.dirty td[data-selection-column] {
+        background-color: rgba(253, 185, 20, 0.2) !important;
+      }
+
+      tr.dirty:hover td.pinned,
+      tr.dirty:hover td[data-selection-column] {
         background-color: rgba(253, 185, 20, 0.35) !important;
       }
 
@@ -946,47 +1100,103 @@ a.fc-event {
       height: 32px;
     }
 
-    .Actions {
-      position: absolute;
-      right: 0;
-      top: 0;
-      z-index: 99;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-
-      .Clear,
-      .Share {
-        height: 32px;
-        margin-top: 1px;
-        padding: 0 10px;
-        border: 1px solid #20476b;
-        border-radius: 4px;
-        background: white;
-        color: #20476b;
-        cursor: pointer;
-      }
-
-      .Clear:hover:not(:disabled),
-      .Share:hover:not(:disabled) {
-        background-color: #16314a;
-        color: white;
-      }
-
-      .Clear:disabled,
-      .Share:disabled {
-        cursor: not-allowed;
-        opacity: 0.6;
-      }
-
-      .Export {
-        cursor: pointer;
-      }
-    }
-
     div {
       transition: opacity 0.15s linear;
     }
+  }
+
+  .TableToolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+  }
+
+  .TableToolbar > .Tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .TableActions {
+    position: static;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0;
+
+    .Clear,
+    .Share {
+      height: 32px;
+      margin: 1px 0 0;
+      padding: 0 10px;
+      border: 1px solid #20476b;
+      border-radius: 4px;
+      background: white;
+      color: #20476b;
+      cursor: pointer;
+      box-shadow: none;
+    }
+
+    .Clear:hover:not(:disabled),
+    .Share:hover:not(:disabled) {
+      background-color: #16314a;
+      color: white;
+    }
+
+    .Clear:disabled,
+    .Share:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+
+    .Export {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 32px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      box-shadow: none;
+    }
+
+    .Export:hover {
+      background: transparent;
+      color: inherit;
+    }
+  }
+
+  .Tabs li.Edit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .Tabs li.Edit:hover {
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
+  }
+
+  .Tabs li.Edit > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
   }
 
   .Histories {
@@ -1277,11 +1487,23 @@ a.fc-event {
 
       .Close {
         float: right;
+        margin: 0;
+        padding: 2px 6px;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: inherit;
+        box-shadow: none;
         cursor: pointer;
 
         * {
           font-weight: bold;
         }
+      }
+
+      .Close:hover {
+        background: transparent;
+        color: inherit;
       }
 
       .Actions {
