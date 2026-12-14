@@ -1447,19 +1447,24 @@ export class SharepointChoiceUtils {
 
       const attachmentsToAdd = formDataIncIdToUpdate.Attachments.results.filter(
         (attachment: SharepointChoiceAttachment) =>
-          !attachment.Deleted && !attachment.ServerRelativeUrl && !attachment.Uploaded,
+          !attachment.Deleted && !attachment.ServerRelativeUrl,
       );
 
       for (const attachment of attachmentsToAdd) {
-        if (attachment.Data == undefined) continue;
         try {
-          const addedAttachment = await this.sp.web.lists
-            .getByTitle(listTitle)
-            .items.getById(itemId)
-            .attachmentFiles.add(attachment.FileName, attachment.Data);
-          attachment.Uploaded = true;
-          delete attachment.Data;
-          attachment.ServerRelativeUrl = (await addedAttachment.file()).ServerRelativeUrl;
+          const itemAttachments = this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).attachmentFiles;
+          if (!attachment.Uploaded) {
+            if (attachment.Data == undefined) continue;
+            await itemAttachments.add(attachment.FileName, attachment.Data);
+            attachment.Uploaded = true;
+            delete attachment.Data;
+          }
+
+          const uploadedFile = await itemAttachments.getByName(attachment.FileName).file();
+          if (typeof uploadedFile.ServerRelativeUrl !== "string" || !uploadedFile.ServerRelativeUrl)
+            throw new Error(`SharePoint did not return a URL for attachment ${attachment.FileName}.`);
+
+          attachment.ServerRelativeUrl = uploadedFile.ServerRelativeUrl;
           attachment.TimeCreated = new Date();
           delete attachment.UploadError;
         } catch (e) {

@@ -441,6 +441,7 @@ Sorting is configured independently for each tab, and multiple sort columns can 
 | `loading`          | `boolean`                      | Loading state.                                 |
 | `search`           | `SharepointChoiceRowChild      | undefined`                                     | External search filter applied before per-column filtering. |
 | `prefix`           | `string`                       | Prefix for local storage keys.                 |
+| `refreshKey`       | `unknown`                      | Refresh in-place data changes; preserves dirty row state. |
 | `tableHeight`      | `string`                       | Table container height.                        |
 | `allEditing`       | `boolean`                      | Render editable cells in edit mode by default. |
 | `allowHideColumns` | `boolean`                      | Enable hide/show UX.                           |
@@ -460,9 +461,9 @@ Sorting is configured independently for each tab, and multiple sort columns can 
 | `clicked`        | `EventEmitter<{ row, target }>`                     | Emits row click data when no callback overrides it. |
 | `rowStateChange` | `EventEmitter<SharepointChoiceRowStateChangeEvent>` | Emits field and aggregate row edit state.           |
 
-The table stores the aggregate in the row's non-enumerable `_editState` property and emits it through `rowStateChange`. Consumers can select dirty rows with `rows.filter(row => row._editState?.dirty)`. Reassigning table data preserves dirty state for the same row objects, so consumers can merge fresh source rows with retained dirty rows; non-dirty row state resets on data reassignment. The state includes per-field states and an aggregate `complete` flag: it is `false` until each visible editable column has reported its state, so `valid` is only `true` once the full row has been observed and is valid. Changing `refreshKey` explicitly resets row edit state.
+The table stores the aggregate in the row's non-enumerable `_editState` property and emits it through `rowStateChange`. Consumers can select dirty rows with `rows.filter(row => row._editState?.dirty)`. `allData` retains the row object references supplied by the consumer, and inline `app-choice` edits update those objects. To refresh server data without overwriting edits, keep the full source rows, match fresh rows by a stable key such as `Id`, and copy fresh values only into rows where `!row._editState?.dirty`. Then increment `refreshKey` to refresh pristine cells; dirty rows and their edit state are preserved. Reassigning data also preserves dirty state for the same row objects; non-dirty row state resets on data reassignment. The state includes per-field states and an aggregate `complete` flag: it is `false` until each visible editable column has reported its state, so `valid` is only `true` once the full row has been observed and is valid.
 
-Dirty rows receive a subtle amber background tint; hovering a dirty row uses a slightly stronger tint.
+Dirty rows receive a subtle amber background tint; dirty invalid rows use orange, and cells flagged as invalid after unsupported or rejected paste data receive a red outline. Pasting tab-delimited data across editable cells works for simple scalar types. Unsupported or unaccepted values are not applied; the affected field is marked touched and invalid for manual correction.
 
 ### Internal caching
 
