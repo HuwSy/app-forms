@@ -1,0 +1,59 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build-sharepoint-choice",
+      "type": "npm",
+      "script": "build",
+      "path": "sharepoint-choice"
+    },
+    {
+      "label": "serve-angular-sample",
+      "type": "npm",
+      "script": "start",
+      "path": "sample",
+      "isBackground": true,
+      "problemMatcher": {
+        "base": "$tsc-watch",
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^\\s*Building\\.\\.\\.$",
+          "endsPattern": "^\\s*Application bundle generation complete\\."
+        }
+      }
+    },
+    {
+      "label": "serve-angular-wrapper",
+      "type": "npm",
+      "script": "start",
+      "path": "angular-wrapper",
+      "isBackground": true,
+      "problemMatcher": {
+        "base": "$tsc-watch",
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^.*Starting subtask 'webpack'.*$",
+          "endsPattern": "^.*Finished subtask 'serve' after.*$|^.*Server started.*$"
+        }
+      }
+    },
+    {
+      "label": "serve-local-apps",
+      "dependsOn": [
+        "serve-angular-sample",
+        "serve-angular-wrapper"
+      ],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "start-sharepoint-sample",
+      "dependsOn": [
+        "build-sharepoint-choice",
+        "serve-local-apps"
+      ],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    }
+  ]
+}
