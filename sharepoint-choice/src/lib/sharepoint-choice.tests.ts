@@ -502,7 +502,7 @@ describe("zoneless OnPush rendering", () => {
     const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
-      value: { getData: (type: string) => (type === "text/plain" ? "not a currency amount" : "") },
+      value: { getData: (type: string) => (type === "text/plain" ? "not a currency amount\t" : "") },
     });
 
     cell.dispatchEvent(event);
@@ -516,6 +516,16 @@ describe("zoneless OnPush rendering", () => {
       fields: { Amount: { dirty: true, touched: true, invalid: true, errors: { paste: true } } },
     });
     expect(cell.classList.contains("paste-invalid")).toBe(true);
+
+    const input = cell.querySelector("app-choice input") as HTMLInputElement;
+    input.value = "20";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row["Amount"]).toBe(20);
+    expect(cell.classList.contains("paste-invalid")).toBe(false);
   });
 
   it("renders async choice suggestions after markForCheck without an extra detectChanges call", async () => {
@@ -1946,7 +1956,7 @@ describe("SharepointChoiceUtils", () => {
       .mockRejectedValueOnce(new Error("Synthetic attachment transfer failure"))
       .mockResolvedValue(undefined);
     const file = vi.fn(async () => ({ ServerRelativeUrl: "/sites/test/Lists/Requests/Attachments/42/report.txt" }));
-    const getByName = vi.fn(() => ({ file }));
+    const getByName = vi.fn(() => file);
     const update = vi.fn(async () => undefined);
     const item = { update, attachmentFiles: { add: attachmentAdd, getByName } };
     const getById = vi.fn(() => item);
@@ -1978,7 +1988,7 @@ describe("SharepointChoiceUtils", () => {
       .fn()
       .mockRejectedValueOnce(new Error("Synthetic attachment URL failure"))
       .mockResolvedValue({ ServerRelativeUrl: "/sites/test/Lists/Requests/Attachments/42/report.txt" });
-    const getByName = vi.fn(() => ({ file }));
+    const getByName = vi.fn(() => file);
     const getByTitle = vi.fn(() => ({
       items: {
         getById: vi.fn(() => ({ update: vi.fn(), attachmentFiles: { add: attachmentAdd, getByName } })),
