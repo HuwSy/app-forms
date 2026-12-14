@@ -1,12 +1,12 @@
-import { ChangeDetectorRef, Component, ElementRef, Input, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectorRef, Component, ElementRef, Input, OnInit } from "@angular/core";
+import { CommonModule } from "@angular/common";
+import { FormsModule } from "@angular/forms";
 import {
   SharepointChoiceComponent,
   SharepointChoiceLogging,
   SharepointChoiceTable,
   SharepointChoiceUtils,
-} from 'sharepoint-choice';
+} from "sharepoint-choice";
 import type {
   SharepointChoiceExportOptions,
   SharepointChoiceField,
@@ -18,12 +18,13 @@ import type {
   SharepointChoiceRowChild,
   SharepointChoiceRowClickHandler,
   SharepointChoiceTabs,
-} from 'sharepoint-choice';
+  SharepointChoiceColumn,
+} from "sharepoint-choice";
 
-import '@pnp/sp/webs';
-import '@pnp/sp/lists';
-import '@pnp/sp/items';
-import '@pnp/sp/site-groups';
+import "@pnp/sp/webs";
+import "@pnp/sp/lists";
+import "@pnp/sp/items";
+import "@pnp/sp/site-groups";
 
 interface SampleField {
   name: string;
@@ -31,52 +32,58 @@ interface SampleField {
 }
 
 @Component({
-  selector: 'app-sample',
-  templateUrl: './sample.html',
-  styleUrls: ['./sample.scss'],
+  selector: "app-sample",
+  templateUrl: "./sample.html",
+  styleUrls: ["./sample.scss"],
   standalone: true,
   imports: [CommonModule, FormsModule, SharepointChoiceComponent, SharepointChoiceTable],
 })
 export class SampleComponent implements OnInit {
-  @Input() description = 'SharePoint list controls in Angular';
-  @Input() context = '';
+  @Input() description = "SharePoint list controls in Angular";
+  @Input() context = "";
 
-  readonly columns = [
-    { headerName: 'ID', field: 'Id', width: 80 },
-    { headerName: 'Title', field: 'Title', cellClicked: (row: SharepointChoiceRow) => this.openDetails(row) },
-    { headerName: 'Created', field: 'Created' },
-    { headerName: 'Modified', field: 'Modified' },
+  columns: SharepointChoiceColumn[] = [
+    { headerName: "ID", field: "Id", width: 80, filter: "number" },
+    {
+      headerName: "Title",
+      field: "Title",
+      filter: "text",
+      cellClicked: (row: SharepointChoiceRow) => this.openDetails(row),
+    },
+    { headerName: "Created", field: "Created", filter: "date" },
+    { headerName: "Modified", field: "Modified", filter: "date" },
   ];
   readonly exportOptions: SharepointChoiceExportOptions = {
     fileName: (context) => `${context.tab}.xlsx`,
-    sourceRows: 'filtered',
+    sourceRows: "selected-or-filtered",
   };
   readonly fileOptions: SharepointChoiceFileOptions = {
     extract: true,
     check: true,
-    accept: '.pdf,.docx,.xlsx,.zip,.eml,.msg',
+    accept: ".pdf,.docx,.xlsx,.zip,.eml,.msg,.txt",
     download: true,
     uploadonly: false,
   };
   readonly rowClicked: SharepointChoiceRowClickHandler = (row) => {
-    this.statusMessage = `Selected item ${this.itemId(row) ?? '(unknown ID)'}.`;
+    this.statusMessage = `Selected item ${this.itemId(row) ?? "(unknown ID)"}.`;
     return true;
   };
 
-  listTitle = new URLSearchParams(document.location.search).get('list')?.trim() || 'List';
+  listTitle = new URLSearchParams(document.location.search).get("list")?.trim() || "List";
   loading = true;
   saving = false;
   isFormVisible = false;
   errorMessage: string | undefined;
   statusMessage: string | undefined;
-  searchText = '';
+  searchText = "";
   search: SharepointChoiceRowChild = {};
   selectedCount = 0;
-  tableData: SharepointChoiceTabs = { 'List items': [] };
+  tableData: SharepointChoiceTabs = { "List items": [] };
   fields: SharepointChoiceList = {};
   permissions: SharepointChoicePermission = { userId: 0, perms: {} };
   selectedRow: SharepointChoiceRow | undefined;
   form: SharepointChoiceForm = {};
+  editableFields: SampleField[] = [];
   private originalForm: SharepointChoiceForm = {};
   private modalResolve: ((refresh: boolean) => void) | undefined;
 
@@ -87,21 +94,10 @@ export class SampleComponent implements OnInit {
     element: ElementRef<HTMLElement>,
     private readonly changeDetector: ChangeDetectorRef,
   ) {
-    this.description = this.description || element.nativeElement.getAttribute('description') || 'SharePoint list controls in Angular';
-    this.context = this.context || element.nativeElement.getAttribute('context') || '';
+    this.description =
+      this.description || element.nativeElement.getAttribute("description") || "SharePoint list controls in Angular";
+    this.context = this.context || element.nativeElement.getAttribute("context") || "";
     this.sharepoint = new SharepointChoiceUtils(this.context);
-  }
-
-  get editableFields(): SampleField[] {
-    return Object.entries(this.fields)
-      .filter(
-        ([name, field]) =>
-          field.ReadOnlyField !== true &&
-          field.TypeAsString !== undefined &&
-          name !== 'ID' &&
-          name !== 'Id',
-      )
-      .map(([name, definition]) => ({ name, definition }));
   }
 
   async ngOnInit(): Promise<void> {
@@ -112,27 +108,35 @@ export class SampleComponent implements OnInit {
     this.loading = true;
     this.errorMessage = undefined;
     this.statusMessage = undefined;
-    this.changeDetector.detectChanges();
+    this.changeDetector.markForCheck();
 
     try {
-      const [fields, permissions, rows] = await Promise.all([
+      const [fields, permissions] = await Promise.all([
         this.sharepoint.fields(this.listTitle),
         this.sharepoint.permissions(),
-        this.sharepoint.listItems<SharepointChoiceRow>(this.listTitle, {
-          select: ['Id', 'Title', 'Created', 'Modified'],
-          orderBy: { field: 'Modified', ascending: false },
-          pageSize: 100,
-        }),
       ]);
 
       this.fields = fields;
+      this.columns = this.buildColumns(fields);
+      this.editableFields = Object.entries(fields)
+        .filter(
+          ([name, field]) =>
+            field.ReadOnlyField !== true && field.TypeAsString !== undefined && name !== "ID" && name !== "Id",
+        )
+        .map(([name, definition]) => ({ name, definition }));
       this.permissions = permissions;
-      this.tableData = { 'List items': rows };
+      const select = ["Id", "Title", "Created", "Modified", ...this.columns.slice(4).map((column) => column.field!)];
+      const rows = await this.sharepoint.listItems<SharepointChoiceRow>(this.listTitle, {
+        select,
+        orderBy: { field: "Modified", ascending: false },
+        pageSize: 100,
+      });
+      this.tableData = { "List items": rows };
     } catch (error: unknown) {
       this.reportError(error);
     } finally {
       this.loading = false;
-      this.changeDetector.detectChanges();
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -146,16 +150,16 @@ export class SampleComponent implements OnInit {
   }
 
   onCleared(): void {
-    this.searchText = '';
+    this.searchText = "";
     this.search = {};
   }
 
   onClicked(event: { row: SharepointChoiceRow; target: HTMLElement | EventTarget | undefined }): void {
-    this.statusMessage = `Table action received for item ${this.itemId(event.row) ?? '(unknown ID)'}.`;
+    this.statusMessage = `Table action received for item ${this.itemId(event.row) ?? "(unknown ID)"}.`;
   }
 
   startNewItem(): void {
-    this.form = { Title: '' };
+    this.form = { Title: "" };
     this.originalForm = {};
     this.isFormVisible = true;
     this.statusMessage = undefined;
@@ -165,7 +169,7 @@ export class SampleComponent implements OnInit {
     const row = this.selectedRow;
     const id = row ? this.itemId(row) : undefined;
     if (id === undefined) {
-      this.errorMessage = 'The selected row does not contain a valid SharePoint item ID.';
+      this.errorMessage = "The selected row does not contain a valid SharePoint item ID.";
       return;
     }
 
@@ -219,8 +223,42 @@ export class SampleComponent implements OnInit {
   }
 
   itemId(row: SharepointChoiceRow): number | undefined {
-    const id = row['Id'];
-    return typeof id === 'number' && Number.isInteger(id) ? id : undefined;
+    const id = row["Id"];
+    return typeof id === "number" && Number.isInteger(id) ? id : undefined;
+  }
+
+  private buildColumns(fields: SharepointChoiceList): SharepointChoiceColumn[] {
+    const fixedFields = new Set(["id", "title", "created", "modified"]);
+    const dynamicColumns = Object.entries(fields).flatMap(([name, definition]): SharepointChoiceColumn[] => {
+      const type = definition.TypeAsString;
+      const filter =
+        type === "DateTime"
+          ? "date"
+          : type === "Number" || type === "Currency" || type === "Integer"
+            ? "number"
+            : type === "Boolean" || type === "Choice"
+              ? "select"
+              : type === "MultiChoice"
+                ? "split"
+                : type === "Text" || type === "Note" || type === "URL"
+                  ? "text"
+                  : undefined;
+
+      if (!filter || definition.ReadOnlyField === true || fixedFields.has(name.toLowerCase()) || name.startsWith("_")) {
+        return [];
+      }
+
+      return [
+        {
+          headerName: definition.Title || name,
+          field: name,
+          filter,
+          headerTooltip: `${type} field (${name})`,
+        },
+      ];
+    });
+
+    return [...this.columns.slice(0, 4), ...dynamicColumns];
   }
 
   private reportError(error: unknown): void {
