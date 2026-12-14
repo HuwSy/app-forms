@@ -345,6 +345,7 @@ export type SharepointChoiceRowValue =
   | number
   | boolean
   | Date
+  | string[]
   | SharepointChoiceRowChild
   | SharepointChoiceFieldState
   | SharepointChoiceRowEditState

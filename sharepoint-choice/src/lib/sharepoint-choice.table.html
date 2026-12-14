@@ -542,6 +542,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           [class.paste-invalid]="hasPasteError(row, child.field)"
           [ngClass]="{'pointer': pointer, 'nowrap': child.nowrap, 'editable': child.spec && child.field, 'center': child.center || (type == 'date' && child.center !== false) || (type == 'number' && child.center !== false) || (type == 'boolean' && child.center !== false)}"
           (click)="handleCellClick(child, row, $event)"
+          (input)="handleCellEdit(child.field, row)"
+          (change)="handleCellEdit(child.field, row)"
           (paste)="handleCellPaste(child, row, $event)"
           role="cell">
           @if (child.spec && child.field && (allEditing || row._editing == child.field)) {
@@ -593,6 +595,8 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           [class.paste-invalid]="hasPasteError(row, col.field)"
           [ngClass]="{'pointer': pointer, 'nowrap': col.nowrap, 'editable': col.spec && col.field, 'center': col.center || (type == 'date' && col.center !== false) || (type == 'number' && col.center !== false) || (type == 'boolean' && col.center !== false)}"
           (click)="handleCellClick(col, row, $event)"
+          (input)="handleCellEdit(col.field, row)"
+          (change)="handleCellEdit(col.field, row)"
           (paste)="handleCellPaste(col, row, $event)"
           role="cell">
           @if (col.spec && col.field && (allEditing || row._editing == col.field)) {

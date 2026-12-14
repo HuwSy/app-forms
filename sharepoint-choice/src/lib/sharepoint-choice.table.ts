@@ -79,6 +79,7 @@ function isSharepointChoiceRowValue(value: unknown): value is SharepointChoiceRo
   if (value == null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
   if (value instanceof Date) return Number.isFinite(value.getTime());
+  if (Array.isArray(value)) return value.every((item): item is string => typeof item === "string");
   return isRecord(value) && Object.values(value).every(isSharepointChoiceRowValue);
 }
 
@@ -671,6 +672,8 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   private _rowRefreshCycle: number = 0;
   private _rowRefreshKeys = new WeakMap<SharepointChoiceRow, number>();
   private _pasteInvalidFields = new WeakMap<SharepointChoiceRow, Map<string, SharepointChoiceFieldState>>();
+  private _latestFieldStates = new WeakMap<SharepointChoiceRow, Map<string, SharepointChoiceFieldState>>();
+  private _handlingPaste = false;
   private _debounceFilterSort?: ReturnType<typeof setTimeout>;
   private _resizeCleanup?: () => void;
   private _shareFeedbackTimeout?: ReturnType<typeof setTimeout>;
@@ -1655,9 +1658,27 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
             this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
             continue;
           }
-          control.dispatchEvent(new Event("input", { bubbles: true }));
-          control.dispatchEvent(new Event("change", { bubbles: true }));
-          if (control.validity.badInput || control.validity.patternMismatch || control.validity.typeMismatch) {
+          const invalidPastedValue =
+            control.validity.badInput || control.validity.patternMismatch || control.validity.typeMismatch;
+          this._handlingPaste = true;
+          try {
+            control.dispatchEvent(new Event("input", { bubbles: true }));
+            control.dispatchEvent(new Event("change", { bubbles: true }));
+          } finally {
+            this._handlingPaste = false;
+          }
+          const numericField = ["Number", "Currency", "Integer"].includes(targetColumn.spec.TypeAsString ?? "");
+          const invalidNumericPaste =
+            numericField &&
+            value.trim() !== "" &&
+            typeof this.fieldValue(visibleRows[startRow + rowOffset]!, targetColumn.field) !== "number";
+          if (
+            invalidPastedValue ||
+            invalidNumericPaste ||
+            control.validity.badInput ||
+            control.validity.patternMismatch ||
+            control.validity.typeMismatch
+          ) {
             this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
           }
         }
@@ -1708,20 +1729,27 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     this.updateRowEditState(col, row, state);
   }
 
-  private clearPasteInvalid(row: SharepointChoiceRow, field: string): void {
+  private clearPasteInvalid(
+    row: SharepointChoiceRow,
+    field: string,
+    fieldState?: SharepointChoiceFieldState,
+  ): void {
     const invalidFields = this._pasteInvalidFields.get(row);
     const invalidState = invalidFields?.get(field);
     if (!invalidState) return;
 
     this.forgetPasteInvalid(row, field);
-    const errors = { ...invalidState.errors };
-    delete errors["paste"];
-    const state: SharepointChoiceFieldState = {
-      ...invalidState,
-      errors,
-      invalid: Object.keys(errors).length > 0,
-      valid: Object.keys(errors).length === 0 && !invalidState.pending,
-    };
+    let state = fieldState;
+    if (!state) {
+      const errors = { ...invalidState.errors };
+      delete errors["paste"];
+      state = {
+        ...invalidState,
+        errors,
+        invalid: Object.keys(errors).length > 0,
+        valid: Object.keys(errors).length === 0 && !invalidState.pending,
+      };
+    }
     const column = this.fields(this.selectedTab ?? "")
       .flatMap((candidate) => (candidate.children?.length ? candidate.children : [candidate]))
       .find((candidate) => candidate.field === field);
@@ -1782,8 +1810,18 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     event: SharepointChoiceFieldStateEvent,
   ): void {
     if (!col.field) return;
-    if (event.state.dirty) this.forgetPasteInvalid(row, col.field);
+    let fieldStates = this._latestFieldStates.get(row);
+    if (!fieldStates) {
+      fieldStates = new Map();
+      this._latestFieldStates.set(row, fieldStates);
+    }
+    fieldStates.set(col.field, event.state);
     this.updateRowEditState(col, row, event.state);
+  }
+
+  private handleCellEdit(field: string | undefined, row: SharepointChoiceRow): void {
+    if (!field || this._handlingPaste) return;
+    this.clearPasteInvalid(row, field, this._latestFieldStates.get(row)?.get(field));
   }
 
   private updateRowEditState(
@@ -1943,7 +1981,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     const fieldParts = this.fieldPart(field);
     let value: SharepointChoiceRowValue = row[fieldParts[0]!];
     for (let index = 1; value && index < fieldParts.length; index++) {
-      if (typeof value !== "object" || value instanceof Date) return undefined;
+      if (typeof value !== "object" || value instanceof Date || Array.isArray(value)) return undefined;
       value = value[fieldParts[index]!];
     }
     return value;

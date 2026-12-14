@@ -1460,7 +1460,7 @@ export class SharepointChoiceUtils {
             delete attachment.Data;
           }
 
-          const uploadedFile = await itemAttachments.getByName(attachment.FileName).file();
+          const uploadedFile = await itemAttachments.getByName(attachment.FileName)();
           if (typeof uploadedFile.ServerRelativeUrl !== "string" || !uploadedFile.ServerRelativeUrl)
             throw new Error(`SharePoint did not return a URL for attachment ${attachment.FileName}.`);
 
