@@ -6,7 +6,7 @@
       "type": "msedge",
       "request": "launch",
       "preLaunchTask": "start-sharepoint-sample",
-      "url": "https://${env:SPFX_SERVE_TENANT_DOMAIN}/sites/DEV/_layouts/15/workbench.aspx?loadSPFX=true&debugManifestsFile=https://localhost:4321/temp/manifests.js",
+      "url": "https://${env:SPFX_SERVE_TENANT_DOMAIN}/_layouts/15/workbench.aspx?loadSPFX=true&debugManifestsFile=https://localhost:4321/temp/manifests.js",
       "webRoot": "${workspaceFolder}",
       "sourceMaps": true,
       "runtimeArgs": ["--remote-debugging-port=9222"]
