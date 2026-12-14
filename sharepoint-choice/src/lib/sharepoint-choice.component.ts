@@ -555,9 +555,9 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       "typeMismatch",
       "valueMissing",
     ];
-    const controls = this.elRef.nativeElement.querySelectorAll(
-      "input, select, textarea",
-    ) as NodeListOf<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>;
+    const controls = this.elRef.nativeElement.querySelectorAll("input, select, textarea") as NodeListOf<
+      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    >;
     for (const control of controls) {
       if (control.disabled) continue;
       for (const key of validityKeys) {
@@ -565,7 +565,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       }
     }
 
-    const stateErrors = Object.fromEntries(Object.keys(errors).sort().map((error) => [error, true]));
+    const stateErrors = Object.fromEntries(
+      Object.keys(errors)
+        .sort()
+        .map((error) => [error, true]),
+    );
     const invalid = Object.keys(stateErrors).length > 0;
     const state: SharepointChoiceFieldState = {
       dirty: this.editDirty,

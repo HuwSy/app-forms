@@ -16,7 +16,9 @@
   <span
     [id]="accessibilityLabelId"
     [class.sr-only]="!title"
-    [attr.title]="desc ? title : null">{{ title || internal }}</span>
+    [attr.title]="desc ? title : null"
+    >{{ title || internal }}</span
+  >
 
   @if (desc) {
     <button
@@ -28,7 +30,9 @@
       (mouseenter)="showHideTooltip(true)"
       (mouseleave)="showHideTooltip(false)"
       (focus)="showHideTooltip(true)"
-      (blur)="showHideTooltip(false)">(i)</button>
+      (blur)="showHideTooltip(false)">
+      (i)
+    </button>
     <div
       [id]="accessibilityDescriptionId"
       role="tooltip"
@@ -39,7 +43,11 @@
   }
 
   @if (req) {
-    <span class="Required" aria-hidden="true">*</span>
+    <span
+      class="Required"
+      aria-hidden="true"
+      >*</span
+    >
   }
 
   <div class="{{ type }}">
@@ -275,7 +283,14 @@
                   </li>
                 }
               </ul>
-              <button type="button" class="SuggestionCancel" (click)="selectedText(null)">Cancel suggestions</button>
+              <button
+                type="button"
+                class="SuggestionCancel"
+                aria-label="Cancel suggestions"
+                title="Cancel suggestions"
+                (click)="selectedText(null)">
+                &#10005;
+              </button>
             </div>
           </div>
         }
@@ -320,7 +335,14 @@
                   </li>
                 }
               </ul>
-              <button type="button" class="SuggestionCancel" (click)="selectedText(null)">Cancel suggestions</button>
+              <button
+                type="button"
+                class="SuggestionCancel"
+                aria-label="Cancel suggestions"
+                title="Cancel suggestions"
+                (click)="selectedText(null)">
+                &#10005;
+              </button>
             </div>
           </div>
         }
@@ -384,7 +406,14 @@
                   </li>
                 }
               </ul>
-              <button type="button" class="SuggestionCancel" (click)="selectedText(null)">Cancel suggestions</button>
+              <button
+                type="button"
+                class="SuggestionCancel"
+                aria-label="Cancel suggestions"
+                title="Cancel suggestions"
+                (click)="selectedText(null)">
+                &#10005;
+              </button>
             </div>
           </div>
         }
@@ -579,11 +608,15 @@
                   <th
                     scope="col"
                     style="width: 0; white-space: nowrap"
-                    [attr.aria-sort]="sort == '+' + file.doctype ? 'ascending' : sort == '-' + file.doctype ? 'descending' : 'none'">
+                    [attr.aria-sort]="
+                      sort == '+' + file.doctype ? 'ascending' : sort == '-' + file.doctype ? 'descending' : 'none'
+                    ">
                     <button
                       type="button"
                       class="SortByDate"
-                      (click)="changeSort(file.doctype)">File type</button>
+                      (click)="changeSort(file.doctype)">
+                      File type
+                    </button>
                     <select
                       style="width: 30px; border: none; margin-left: 8px"
                       [(ngModel)]="otherText"
@@ -596,8 +629,16 @@
                         <option value="{{ v }}">{{ v }}</option>
                       }
                     </select>
-                    <span aria-hidden="true" [hidden]="sort != '+' + file.doctype">&#9660;</span>
-                    <span aria-hidden="true" [hidden]="sort != '-' + file.doctype">&#9650;</span>
+                    <span
+                      aria-hidden="true"
+                      [hidden]="sort != '+' + file.doctype"
+                      >&#9660;</span
+                    >
+                    <span
+                      aria-hidden="true"
+                      [hidden]="sort != '-' + file.doctype"
+                      >&#9650;</span
+                    >
                   </th>
                 }
                 <th
@@ -606,9 +647,19 @@
                   <button
                     type="button"
                     class="SortByDate"
-                    (click)="changeSort('Title')">File name</button>
-                  <span aria-hidden="true" [hidden]="sort != '+Title'">&#9660;</span>
-                  <span aria-hidden="true" [hidden]="sort != '-Title'">&#9650;</span>
+                    (click)="changeSort('Title')">
+                    File name
+                  </button>
+                  <span
+                    aria-hidden="true"
+                    [hidden]="sort != '+Title'"
+                    >&#9660;</span
+                  >
+                  <span
+                    aria-hidden="true"
+                    [hidden]="sort != '-Title'"
+                    >&#9650;</span
+                  >
                 </th>
                 @if (field != "Attachments" && file.notes) {
                   <th scope="col">
@@ -618,7 +669,9 @@
                   </th>
                 }
                 @for (k of keys; track $index) {
-                  <th scope="col" style="width: 0; min-width: 75px">
+                  <th
+                    scope="col"
+                    style="width: 0; min-width: 75px">
                     <span>
                       @let fs = file.spec?.[k];
                       {{ fs?.Title || friendlyName(fs?.InternalName) }}
@@ -636,12 +689,22 @@
                       (click)="changeSort('Created')"
                       aria-label="Sort by date uploaded">
                       Date uploaded
-                      <span aria-hidden="true" [hidden]="sort != '+Created'">&#9660;</span>
-                      <span aria-hidden="true" [hidden]="sort != '-Created'">&#9650;</span>
+                      <span
+                        aria-hidden="true"
+                        [hidden]="sort != '+Created'"
+                        >&#9660;</span
+                      >
+                      <span
+                        aria-hidden="true"
+                        [hidden]="sort != '-Created'"
+                        >&#9650;</span
+                      >
                     </button>
                   </th>
                 } @else {
-                  <th scope="col" style="width: 0"></th>
+                  <th
+                    scope="col"
+                    style="width: 0"></th>
                 }
               </tr>
               @for (f of files; track $index; let i = $index) {
@@ -691,11 +754,14 @@
 
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
                         [attr.aria-label]="'Restore ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Restore</button>
+                        [title]="'Restore ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#8634;
+                      </button>
                     </td>
                   } @else if (
                     field != "Attachments" && file.archive && templateHasValue(listItem, file.archive || "Archive")
@@ -705,18 +771,24 @@
 
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
                         [attr.aria-label]="'Restore ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Restore</button>
+                        [title]="'Restore ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#8634;
+                      </button>
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: red; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, true)"
                         [attr.aria-label]="'Delete ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Delete</button>
+                        [title]="'Delete ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#128465;
+                      </button>
                     </td>
                   } @else {
                     <td style="position: relative">
@@ -752,11 +824,14 @@
 
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: red; padding-left: 8px; cursor: pointer; position: absolute"
                         (click)="delete(f, true)"
                         [attr.aria-label]="'Delete ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Delete</button>
+                        [title]="'Delete ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#128465;
+                      </button>
                     </td>
                   }
                   @if (field != "Attachments" && file.notes) {
@@ -841,11 +916,14 @@
 
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
                         [attr.aria-label]="'Restore ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Restore</button>
+                        [title]="'Restore ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#8634;
+                      </button>
                     </div>
                   } @else if (
                     field != "Attachments" && file.archive && templateHasValue(listItem, file.archive || "Archive")
@@ -855,18 +933,24 @@
 
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: green; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, false)"
                         [attr.aria-label]="'Restore ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Restore</button>
+                        [title]="'Restore ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#8634;
+                      </button>
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: red; padding-left: 8px; cursor: pointer"
                         (click)="delete(f, true)"
                         [attr.aria-label]="'Delete ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Delete</button>
+                        [title]="'Delete ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#128465;
+                      </button>
                     </div>
                   } @else {
                     <div style="position: relative">
@@ -920,11 +1004,14 @@
 
                       <button
                         type="button"
+                        class="FileAction"
                         style="color: red; padding-left: 8px; cursor: pointer; position: absolute"
                         (click)="delete(f, true)"
                         [attr.aria-label]="'Delete ' + f.FileName"
-                        [hidden]="disabled || fileSizeOver"
-                        >Delete</button>
+                        [title]="'Delete ' + f.FileName"
+                        [hidden]="disabled || fileSizeOver">
+                        &#128465;
+                      </button>
                     </div>
 
                     @if (field != "Attachments" && file.doctype) {
@@ -1045,7 +1132,9 @@
               <div
                 style="color: red"
                 role="alert"
-                aria-live="assertive">{{ office.alert ?? "" }}</div>
+                aria-live="assertive">
+                {{ office.alert ?? "" }}
+              </div>
             }
 
             <input
@@ -1060,7 +1149,9 @@
             <button
               type="button"
               [attr.aria-label]="'Browse files for ' + (title || internal)"
-              (click)="fileInput.click()">Browse files</button>
+              (click)="fileInput.click()">
+              Browse files
+            </button>
 
             <input
               style="display: none !important"
@@ -1081,7 +1172,11 @@
                 (click)="removeUser(user)"
                 style="color: red"
                 [hidden]="disabled"
-                [attr.aria-label]="'Remove ' + displayUser(user)">Remove</button></span>
+                [attr.aria-label]="'Remove ' + displayUser(user)"
+                [title]="'Remove ' + displayUser(user)">
+                &#10005;
+              </button></span
+            >
           }
         </div>
         <input
@@ -1124,7 +1219,14 @@
                   </li>
                 }
               </ul>
-              <button type="button" class="SuggestionCancel" (click)="selectedUser(null)">Cancel suggestions</button>
+              <button
+                type="button"
+                class="SuggestionCancel"
+                aria-label="Cancel suggestions"
+                title="Cancel suggestions"
+                (click)="selectedUser(null)">
+                &#10005;
+              </button>
             </div>
           </div>
         }
@@ -1139,7 +1241,11 @@
                 (click)="removeUser(null)"
                 style="color: red"
                 [hidden]="disabled"
-                [attr.aria-label]="'Remove ' + displayUser(templateUserId(field + 'Id'))">Remove</button></span>
+                [attr.aria-label]="'Remove ' + displayUser(templateUserId(field + 'Id'))"
+                [title]="'Remove ' + displayUser(templateUserId(field + 'Id'))">
+                &#10005;
+              </button></span
+            >
           }
         </div>
         <input
@@ -1182,7 +1288,14 @@
                   </li>
                 }
               </ul>
-              <button type="button" class="SuggestionCancel" (click)="selectedUser(null)">Cancel suggestions</button>
+              <button
+                type="button"
+                class="SuggestionCancel"
+                aria-label="Cancel suggestions"
+                title="Cancel suggestions"
+                (click)="selectedUser(null)">
+                &#10005;
+              </button>
             </div>
           </div>
         }
@@ -1222,11 +1335,18 @@
       }
     </ul>
   }
-  <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" lang="en-GB">
+  <div
+    class="sr-only"
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+    lang="en-GB">
     @if (results.length > 0) {
-    {{results.length}} {{results.length === 1 ? 'suggestion' : 'suggestions'}} available. Use the up and down arrow keys to browse.
+      {{ results.length }} {{ results.length === 1 ? "suggestion" : "suggestions" }} available. Use the up and down
+      arrow keys to browse.
     } @else if (users.length > 0) {
-    {{users.length}} {{users.length === 1 ? 'person suggestion' : 'people suggestions'}} available. Use the up and down arrow keys to browse.
+      {{ users.length }} {{ users.length === 1 ? "person suggestion" : "people suggestions" }} available. Use the up and
+      down arrow keys to browse.
     }
   </div>
 </div>

@@ -76,7 +76,11 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
   fields(tab: string): SharepointChoiceColumn[];
   rows(tab: string): SharepointChoiceRow[];
   currentPageRows(rows: SharepointChoiceRow[]): SharepointChoiceRow[];
-  filterChange(column: SharepointChoiceColumn, operation: string, value: Array<string> | Date | string | number | null): void;
+  filterChange(
+    column: SharepointChoiceColumn,
+    operation: string,
+    value: Array<string> | Date | string | number | null,
+  ): void;
   headerClick(column: SharepointChoiceColumn): void;
   toggleColumnPin(column: SharepointChoiceColumn, event: Event): void;
   isColumnPinned(column: SharepointChoiceColumn): boolean;
@@ -665,13 +669,23 @@ describe("SharepointChoiceTable", () => {
       const table = createTable();
       table.prefix = "share-link";
       table.allTabs = ["Records", "Archive"];
+      table.allCols = [{ field: "Name", width: 240 }];
+      table.allData = {
+        Records: [],
+        Archive: ["report one", "report two", "report three", "report four", "report five"].map((Name, index) => ({
+          Id: index + 1,
+          Name,
+        })),
+      };
+      table.search = { Name: "report" };
       table.selectedTab = "Archive";
       table.sort = { Archive: [{ field: "Name", direction: "desc" }] };
       table.filter = { Archive: { Name: { contains: "report" } } };
       table.columnOrder = { Archive: ["Name", "Status"] };
       table.hiddenColumns = { Archive: ["Status"] };
       table.pinnedColumns = { Archive: ["Name"] };
-      table.pageSize = 25;
+      table.pageSize = 2;
+      table.pageNumber = 3;
 
       await table.shareTable();
 
@@ -688,23 +702,91 @@ describe("SharepointChoiceTable", () => {
         columnOrder: { Archive: ["Name", "Status"] },
         hiddenColumns: { Archive: ["Status"] },
         pinnedColumns: { Archive: ["Name"] },
-        pageSize: 25,
+        pageSize: 2,
+        pageNumber: 3,
+        search: { Name: "report" },
+        columnWidths: [{ field: "Name", width: 240 }],
       });
 
-      storage.set("SharepointTable-share-link", JSON.stringify({ Tab: "Records", Sort: {}, Filter: {} }));
+      storage.set(
+        "SharepointTable-share-link",
+        JSON.stringify({
+          Tab: "Records",
+          Sort: {},
+          Filter: {},
+          Order: { Records: ["Status"] },
+          Hide: {},
+          Pin: {},
+          Size: 100,
+        }),
+      );
       window.history.replaceState(null, "", copiedUrl.toString());
       const recipientTable = createTable();
       recipientTable.prefix = "share-link";
       recipientTable.allTabs = ["Records", "Archive"];
+      recipientTable.allCols = [{ field: "Name", width: 80 }];
+      recipientTable.allData = {
+        Records: [],
+        Archive: ["report one", "report two", "report three"].map((Name, index) => ({ Id: index + 1, Name })),
+      };
+      recipientTable.search = {};
       recipientTable.ngOnInit();
 
       expect(recipientTable.selectedTab).toBe("Archive");
+      expect(recipientTable.search).toEqual({ Name: "report" });
       expect(recipientTable.sort).toEqual({ Archive: [{ field: "Name", direction: "desc" }] });
       expect(recipientTable.filter).toEqual({ Archive: { Name: { contains: "report" } } });
       expect(recipientTable.columnOrder).toEqual({ Archive: ["Name", "Status"] });
       expect(recipientTable.hiddenColumns).toEqual({ Archive: ["Status"] });
       expect(recipientTable.pinnedColumns).toEqual({ Archive: ["Name"] });
-      expect(recipientTable.pageSize).toBe(25);
+      expect(recipientTable.pageSize).toBe(2);
+      expect(recipientTable.pageNumber).toBe(2);
+      expect(recipientTable.allCols[0]?.width).toBe(240);
+    } finally {
+      window.history.replaceState(null, "", previousUrl);
+    }
+  });
+
+  it("renders URL-restored rows and keeps row callbacks active after search updates", async () => {
+    const previousUrl = window.location.href;
+    const sharedState = {
+      prefix: "share-render",
+      selectedTab: "Records",
+      sort: {},
+      filter: { Records: { Name: { contains: "match" } } },
+      columnOrder: {},
+      hiddenColumns: {},
+      pinnedColumns: {},
+      pageSize: 100,
+    };
+    const url = new URL("/records", window.location.origin);
+    url.searchParams.set("spc-table", JSON.stringify(sharedState));
+    window.history.replaceState(null, "", url.toString());
+
+    try {
+      storage.set("SharepointTable-share-render", JSON.stringify({ Tab: "Records", Sort: {}, Filter: {}, Size: 100 }));
+      const fixture = await createFixture(SharepointChoiceTableCtor);
+      const table = fixture.componentInstance;
+      const rowClicked = vi.fn();
+      table.prefix = "share-render";
+      table.allTabs = ["Records"];
+      table.allData = {
+        Records: [{ Name: "match row" }, { Name: "other row" }],
+      };
+      table.allCols = [{ field: "Name" }];
+      table.rowClicked = rowClicked;
+      table.search = {};
+
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain("match row");
+      expect(fixture.nativeElement.textContent).not.toContain("other row");
+
+      table.search = {};
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('tbody td[role="cell"]') as HTMLTableCellElement).click();
+
+      expect(rowClicked).toHaveBeenCalledOnce();
     } finally {
       window.history.replaceState(null, "", previousUrl);
     }
@@ -2103,7 +2185,17 @@ describe("SharepointChoiceUtils", () => {
     const aborted = new AbortController();
     aborted.abort();
     await expect(
-      utils.callApi("tenant", "client", "api://items.read", "https://api.example.test/items", "GET", undefined, "json", false, aborted.signal),
+      utils.callApi(
+        "tenant",
+        "client",
+        "api://items.read",
+        "https://api.example.test/items",
+        "GET",
+        undefined,
+        "json",
+        false,
+        aborted.signal,
+      ),
     ).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(2);
   });
