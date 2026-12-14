@@ -1,6 +1,6 @@
 {
   "name": "sharepoint-choice",
-  "version": "22.3.7",
+  "version": "22.3.8",
   "description": "SharePoint driven multi choice and form fields",
   "scripts": {
     "ng": "ng",
