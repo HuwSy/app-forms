@@ -1257,8 +1257,9 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
   private async lookupLabel(): Promise<void> {
     const requestId = ++this.lookupLabelRequestId;
+    if (!this._form || !this.field) return;
     const type = this.get("TypeAsString");
-    if (!this._form || !this.field || (type != "Lookup" && type != "LookupMulti")) return;
+    if (type != "Lookup" && type != "LookupMulti") return;
 
     const lookupListId = this.get("LookupList");
     const lookupFieldName = this.get("LookupField");

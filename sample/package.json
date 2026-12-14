@@ -4,7 +4,8 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve --configuration development",
-    "bundle": "ng build --aot --delete-output-path --output-hashing=none"
+    "bundle": "ng build --aot --delete-output-path --output-hashing=none",
+    "test": "ng test sample --watch=false"
   },
   "dependencies": {
     "sharepoint-choice": "file:../sharepoint-choice"
@@ -12,6 +13,8 @@
   "devDependencies": {
     "@angular/build": "^22",
     "@angular/cli": "^22",
-    "@types/office-js": "^1"
+    "@types/office-js": "^1",
+    "happy-dom": "^21",
+    "vitest": "^5"
   }
 }
