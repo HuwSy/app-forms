@@ -4,6 +4,7 @@ import { FormsModule } from "@angular/forms";
 import {
   SharepointChoiceComponent,
   SharepointChoiceLogging,
+  SharepointChoiceRefresh,
   SharepointChoiceTable,
   SharepointChoiceUtils,
 } from "sharepoint-choice";
@@ -22,7 +23,9 @@ import type {
   SharepointChoiceRowChild,
   SharepointChoiceRowClickHandler,
   SharepointChoiceRowStateChangeEvent,
+  SharepointChoiceRowValue,
   SharepointChoiceSearchResult,
+  SharepointChoiceSelectOptions,
   SharepointChoiceTabs,
   SharepointChoiceColumn,
   SharepointChoiceTextOptions,
@@ -39,6 +42,98 @@ interface SampleField {
   definition: SharepointChoiceField;
 }
 
+/** Fixed schema for the self-contained demo form, which never submits to SharePoint. */
+const DEMO_FIELDS: SharepointChoiceList = {
+  Title: {
+    TypeAsString: "Text",
+    InternalName: "Title",
+    Title: "Title (pattern validated)",
+    Required: true,
+    MaxLength: 60,
+  },
+  BooleanField: { TypeAsString: "Boolean", InternalName: "BooleanField", Title: "Boolean" },
+  ChoiceField: {
+    TypeAsString: "Choice",
+    InternalName: "ChoiceField",
+    Title: "Choice (with Other option)",
+    Choices: ["Red", "Green", "Blue"],
+    FillInChoice: "TRUE",
+  },
+  MultiChoiceField: {
+    TypeAsString: "MultiChoice",
+    InternalName: "MultiChoiceField",
+    Title: "Multi-choice (filtered by the choice above)",
+    Choices: ["Red", "Green", "Blue", "Amber", "Indigo"],
+  },
+  IntegerField: { TypeAsString: "Integer", InternalName: "IntegerField", Title: "Integer", Min: 0, Max: 100 },
+  NumberField: { TypeAsString: "Number", InternalName: "NumberField", Title: "Number" },
+  CurrencyField: {
+    TypeAsString: "Currency",
+    InternalName: "CurrencyField",
+    Title: "Currency (locale aware)",
+    LCID: 2057,
+  },
+  DateTimeField: { TypeAsString: "DateTime", InternalName: "DateTimeField", Title: "Date and time", DisplayFormat: 1 },
+  TextField: { TypeAsString: "Text", InternalName: "TextField", Title: "Plain text" },
+  NoteField: {
+    TypeAsString: "Note",
+    InternalName: "NoteField",
+    Title: "Rich text note (try pasting an image)",
+    RichText: true,
+  },
+  LookupField: { TypeAsString: "Lookup", InternalName: "LookupField", Title: "Lookup" },
+  UserField: { TypeAsString: "User", InternalName: "UserField", Title: "Person" },
+  URLField: { TypeAsString: "URL", InternalName: "URLField", Title: "Hyperlink or picture" },
+  GeolocationField: {
+    TypeAsString: "Geolocation",
+    InternalName: "GeolocationField",
+    Title: "Geolocation (opens in Bing Maps)",
+  },
+  Attachments: { TypeAsString: "Attachments", InternalName: "Attachments", Title: "Attachments" },
+};
+
+/** Initial values for the self-contained demo form. */
+function createDemoForm(): SharepointChoiceForm {
+  return {
+    Title: "",
+    BooleanField: false,
+    ChoiceField: null,
+    MultiChoiceField: { __metadata: { type: "Collection(Edm.String)" }, results: [] },
+    IntegerField: null,
+    NumberField: null,
+    CurrencyField: null,
+    DateTimeField: new Date(),
+    TextField: "",
+    NoteField: "",
+    LookupFieldId: null,
+    UserFieldId: null,
+    URLField: { Description: "", Url: "" },
+    GeolocationField: { Latitude: "51.5074", Longitude: "-0.1278" },
+    Attachments: { results: [] },
+  };
+}
+
+/** Maps a SharePoint people lookup value to its display name for table cells. */
+function personName(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    const lookup = record["LookupValue"];
+    if (typeof lookup === "string") return lookup;
+    const description = record["description"];
+    if (typeof description === "string") return description;
+  }
+  return undefined;
+}
+
+/** Returns a deterministic hue from a string so status dots stay stable per row. */
+function dotColor(value: unknown): string {
+  const text = String(value ?? "");
+  let hash = 0;
+  for (let index = 0; index < text.length; index++) hash = (hash * 31 + text.charCodeAt(index)) % 360;
+  return `hsl(${hash} 70% 45%)`;
+}
+
 @Component({
   selector: "app-sample",
   templateUrl: "./sample.html",
@@ -50,22 +145,32 @@ export class SampleComponent implements OnInit {
   @Input() description = "SharePoint list controls in Angular";
   @Input() context = "";
 
+  /**
+   * Fixed columns grouped under headers: ID with Title, and Created with Modified.
+   * `buildColumns` rebuilds these groups (plus People) when live list metadata loads.
+   */
   columns: SharepointChoiceColumn[] = [
-    { headerName: "ID", field: "Id", width: 80, filter: "number", cellClicked: (row) => this.openDetails(row) },
     {
-      headerName: "Title",
-      field: "Title",
-      filter: "text",
-      cellClicked: (row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined) =>
-        target instanceof HTMLElement && target.tagName === "APP-CHOICE" ? false : this.openDetails(row),
+      headerName: "Item",
+      children: [
+        { headerName: "ID", field: "Id", width: 80, filter: "number", cellClicked: (row) => this.openDetails(row) },
+        {
+          headerName: "Title",
+          field: "Title",
+          filter: "text",
+          cellClicked: (row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined) =>
+            target instanceof HTMLElement && target.tagName === "APP-CHOICE" ? false : this.openDetails(row),
+        },
+      ],
     },
-    { headerName: "Created", field: "Created", filter: "date" },
-    { headerName: "Modified", field: "Modified", filter: "date" },
+    {
+      headerName: "Dates",
+      children: [
+        { headerName: "Created", field: "Created", filter: "date" },
+        { headerName: "Modified", field: "Modified", filter: "date" },
+      ],
+    },
   ];
-  readonly exportOptions: SharepointChoiceExportOptions = {
-    fileName: (context) => `${context.tab}.xlsx`,
-    sourceRows: "selected-or-filtered",
-  };
   readonly fileOptions: SharepointChoiceFileOptions = {
     extract: true,
     check: true,
@@ -73,12 +178,36 @@ export class SampleComponent implements OnInit {
     download: true,
     uploadonly: false,
   };
+  /** Title suggestions come from a live SharePoint query with pattern validation. */
   readonly titleTextOptions: SharepointChoiceTextOptions = {
+    pattern: "^.{2,60}$",
     search: (searchText) => this.searchCurrentTitles(searchText),
+  };
+  /** Choice options for the item form; `none` adds an explicit null option. */
+  readonly selectOptions: SharepointChoiceSelectOptions = {
+    none: "(no priority)",
+  };
+  /** Demo-form choice filter that keeps only the colour chosen above. */
+  readonly demoMultiChoiceOptions: SharepointChoiceSelectOptions = {
+    filter: (choice, _index, _choices, context) => {
+      const selected = context.form["ChoiceField"];
+      return typeof selected !== "string" || selected === "" || choice === selected;
+    },
   };
   readonly rowClicked: SharepointChoiceRowClickHandler = (row) => {
     this.statusMessage = `Selected item ${this.itemId(row) ?? "(unknown ID)"}.`;
     return true;
+  };
+  /**
+   * Export configuration exercising the sheet name, title row, and auto-width options.
+   * Selected rows win over filtered rows so partial exports stay one click away.
+   */
+  readonly exportOptions: SharepointChoiceExportOptions = {
+    fileName: (context) => `${context.tab.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-export.xlsx`,
+    sheetName: (context) => context.tab.slice(0, 31),
+    title: (context) => [`${this.listTitle} – ${context.tab}`, `Exported ${new Date().toLocaleString()}`],
+    sourceRows: "selected-or-filtered",
+    autoWidth: true,
   };
   readonly apiMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
   readonly apiDataTypes = ["json", "text", "buffer", "none"] as const;
@@ -140,6 +269,18 @@ export class SampleComponent implements OnInit {
   titleLastChange: unknown;
   titleFieldState: SharepointChoiceFieldState | undefined;
   editableFields: SampleField[] = [];
+  /** Self-contained field-type demo form state; nothing here is submitted to SharePoint. */
+  isDemoVisible = false;
+  demoForm: SharepointChoiceForm = createDemoForm();
+  demoFieldStates: Record<string, SharepointChoiceFieldState> = {};
+  readonly demoFields = DEMO_FIELDS;
+  /** Demo-form override example: relaxes the Title metadata for one control only. */
+  readonly demoTitleOverride: SharepointChoiceField = {
+    ...DEMO_FIELDS["Title"]!,
+    Required: false,
+    MaxLength: 255,
+  };
+
   private originalForm: SharepointChoiceForm = {};
   private readonly originalRows = new WeakMap<SharepointChoiceRow, SharepointChoiceForm>();
   private modalResolve: ((refresh: boolean) => void) | undefined;
@@ -150,6 +291,7 @@ export class SampleComponent implements OnInit {
   constructor(
     element: ElementRef<HTMLElement>,
     private readonly changeDetector: ChangeDetectorRef,
+    private readonly refresh: SharepointChoiceRefresh,
   ) {
     this.description =
       this.description || element.nativeElement.getAttribute("description") || "SharePoint list controls in Angular";
@@ -186,9 +328,14 @@ export class SampleComponent implements OnInit {
             name !== "Id",
         )
         .map(([name, definition]) => ({ name, definition }));
-      const select = ["Id", "Title", "Created", "Modified", ...this.columns.slice(4).map((column) => column.field!)];
+      // Skip the fixed Item/Dates/People group columns and take only live schema fields.
+      const dynamicSelect = this.columns
+        .flatMap((column) => (column.children?.length ? column.children : [column]))
+        .map((column) => column.field!.replace(".", "/"))
+        .filter(Boolean);
+      // Fields will auto expand if they include a nested property (e.g., Author/Title).
       const rows = await this.sharepoint.listItems<SharepointChoiceRow>(this.listTitle, {
-        select,
+        select: dynamicSelect,
         orderBy: { field: "Modified", ascending: false },
         pageSize: 100,
       });
@@ -215,20 +362,37 @@ export class SampleComponent implements OnInit {
     this.search = title ? { Title: title } : {};
   }
 
-  searchCurrentTitles(searchText: string): SharepointChoiceSearchResult[] {
-    const query = searchText.trim().toLowerCase();
+  /**
+   * Async title suggestions from live SharePoint list data. Falls back to the rows
+   * already loaded in the table when the query fails, so the picker keeps working offline.
+   */
+  async searchCurrentTitles(searchText: string): Promise<SharepointChoiceSearchResult[]> {
+    const query = searchText.trim();
     if (!query) return [];
 
-    const matches: SharepointChoiceSearchResult[] = [];
-    for (const row of this.tableData["List items"]) {
-      const title = row["Title"];
-      if (typeof title !== "string" || !title.toLowerCase().includes(query)) continue;
+    try {
+      const escaped = query.replace(/'/g, "''");
+      const rows = await this.sharepoint.listItems<SharepointChoiceRow>(this.listTitle, {
+        select: ["Id", "Title"],
+        filter: `substringof('${escaped}',Title)`,
+        pageSize: 10,
+      });
+      return rows
+        .filter((row) => typeof row["Title"] === "string")
+        .map((row) => ({ Id: this.itemId(row), Title: String(row["Title"]) }));
+    } catch {
+      const lower = query.toLowerCase();
+      const matches: SharepointChoiceSearchResult[] = [];
+      for (const row of this.tableData["List items"]) {
+        const title = row["Title"];
+        if (typeof title !== "string" || !title.toLowerCase().includes(lower)) continue;
 
-      const id = this.itemId(row);
-      matches.push({ ...(id === undefined ? {} : { Id: id }), Title: title });
-      if (matches.length === 10) break;
+        const id = this.itemId(row);
+        matches.push({ ...(id === undefined ? {} : { Id: id }), Title: title });
+        if (matches.length === 10) break;
+      }
+      return matches;
     }
-    return matches;
   }
 
   onChoiceChange(event: SharepointChoiceChangeEvent): void {
@@ -263,6 +427,42 @@ export class SampleComponent implements OnInit {
     this.titleFieldState = undefined;
     this.isFormVisible = true;
     this.statusMessage = undefined;
+  }
+
+  /** Opens the self-contained demo form covering every supported field type. */
+  startDemo(): void {
+    this.demoForm = createDemoForm();
+    this.demoFieldStates = {};
+    this.isDemoVisible = true;
+    this.statusMessage = undefined;
+  }
+
+  closeDemo(): void {
+    this.isDemoVisible = false;
+  }
+
+  /** Records the latest state event per demo field so validation can be summarised. */
+  onDemoStateChange(event: SharepointChoiceFieldStateEvent): void {
+    this.demoFieldStates[event.field] = event.state;
+  }
+
+  /**
+   * Demonstrates SharepointChoiceRefresh: mutate the shared demo form in place, then
+   * notify every app-choice bound to the same form reference so OnPush views update.
+   */
+  stampDemoTitle(): void {
+    this.demoForm["Title"] = `Stamped ${new Date().toLocaleTimeString()}`;
+    this.refresh.refreshForm(this.demoForm, "Title");
+    this.statusMessage = "Demo Title updated in place and broadcast through SharepointChoiceRefresh.";
+  }
+
+  /** Clears the demo form back to its initial values using a spec-aware refresh. */
+  resetDemo(): void {
+    const fresh = createDemoForm();
+    for (const key of Object.keys(this.demoForm)) delete this.demoForm[key];
+    Object.assign(this.demoForm, fresh);
+    this.demoFieldStates = {};
+    this.refresh.refresh({ form: this.demoForm, spec: this.demoFields });
   }
 
   async editSelectedItem(): Promise<void> {
@@ -614,6 +814,33 @@ export class SampleComponent implements OnInit {
     return typeof id === "number" && Number.isInteger(id) ? id : undefined;
   }
 
+  /** Tracks field-name keyed loops in the demo validation summary. */
+  trackFieldName(_index: number, item: { key: string }): string {
+    return item.key;
+  }
+
+  /** Coloured status dot driven by a custom cell renderer returning HTML Element. */
+  statusDot(value: SharepointChoiceRowValue): HTMLElement {
+    const color = dotColor(value);
+    const label = String(value ?? "").replace(/[<>&"]/g, "");
+    // needs to be html node
+    let htmlNode = document.createElement("span");
+    htmlNode.title = label;
+    htmlNode.style.display = "inline-block";
+    htmlNode.style.width = "12px";
+    htmlNode.style.height = "12px";
+    htmlNode.style.borderRadius = "50%";
+    htmlNode.style.background = color;
+    htmlNode.style.verticalAlign = "middle";
+    return htmlNode;
+  }
+
+  /** Renders a person lookup value as text for the expanded Author/Editor columns. */
+  personCell(value: SharepointChoiceRowValue): string {
+    const name = personName(value);
+    return name === undefined ? "" : name.replace(/[<>&"]/g, "");
+  }
+
   private buildColumns(fields: SharepointChoiceList): SharepointChoiceColumn[] {
     const fixedFields = new Set(["id", "title", "created", "modified"]);
     const dynamicColumns = Object.entries(fields).flatMap(([name, definition]): SharepointChoiceColumn[] => {
@@ -659,15 +886,57 @@ export class SampleComponent implements OnInit {
       ];
     });
 
-    const fixedColumns = this.columns
-      .slice(0, 4)
-      .map((column) =>
-        column.field === "Title" &&
-        fields["Title"]?.ReadOnlyField !== true &&
-        fields["Title"]?.TypeAsString !== undefined
-          ? { ...column, spec: fields["Title"] }
-          : column,
-      );
+    // Keep the grouped Item/Dates headers but attach specs and renderers to live metadata.
+    const titleEditable = fields["Title"]?.ReadOnlyField !== true && fields["Title"]?.TypeAsString !== undefined;
+    const fixedColumns: SharepointChoiceColumn[] = [
+      {
+        headerName: "Item",
+        children: [
+          { headerName: "ID", field: "Id", width: 80, filter: "number", cellClicked: (row) => this.openDetails(row) },
+          {
+            headerName: "Title",
+            field: "Title",
+            filter: "text",
+            ...(titleEditable ? { spec: fields["Title"] } : {}),
+            cellClicked: (row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined) =>
+              target instanceof HTMLElement && target.tagName === "APP-CHOICE" ? false : this.openDetails(row),
+          },
+        ],
+      },
+      {
+        headerName: "Dates",
+        children: [
+          { headerName: "Created", field: "Created", filter: "date" },
+          { headerName: "Modified", field: "Modified", filter: "date" },
+          {
+            // Custom cellRenderer example: a coloured dot per item derived from its Title.
+            headerName: "Status",
+            field: "Title",
+            filter: "none",
+            sortable: false,
+            cellRenderer: (value, row) => this.statusDot(row["Title"] ?? value),
+            headerTooltip: "Custom cellRenderer drawing a coloured dot per item",
+          },
+        ],
+      },
+      {
+        headerName: "People",
+        children: [
+          {
+            headerName: "Created by",
+            field: "Author.Title",
+            filter: "text",
+            headerTooltip: "Expanded Author lookup shown for each row",
+          },
+          {
+            headerName: "Modified by",
+            field: "Editor.Title",
+            filter: "text",
+            headerTooltip: "Expanded Editor lookup shown for each row",
+          },
+        ],
+      },
+    ];
     return [...fixedColumns, ...dynamicColumns];
   }
 
@@ -681,7 +950,13 @@ export class SampleComponent implements OnInit {
   }
 
   private dirtyRows(): SharepointChoiceRow[] {
-    return [...new Set(Object.values(this.tableData).flat().filter((row) => row._editState?.dirty))];
+    return [
+      ...new Set(
+        Object.values(this.tableData)
+          .flat()
+          .filter((row) => row._editState?.dirty),
+      ),
+    ];
   }
 
   private isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,6 +1,6 @@
 import { ChangeDetectorRef, ElementRef, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { SharepointChoiceUtils } from "sharepoint-choice";
+import { SharepointChoiceRefresh, SharepointChoiceUtils } from "sharepoint-choice";
 import type {
   SharepointChoiceField,
   SharepointChoiceList,
@@ -25,6 +25,7 @@ function createSample(): SampleComponent {
   return new SampleComponent(
     new ElementRef({ getAttribute: () => null } as unknown as HTMLElement),
     new TestChangeDetectorRef(),
+    TestBed.inject(SharepointChoiceRefresh),
   );
 }
 
@@ -44,7 +45,9 @@ describe("SampleComponent", () => {
   it("opens item details when the ID cell is clicked", async () => {
     const sample = createSample();
     const row: SharepointChoiceRow = { Id: 12, Title: "Example" };
-    const idColumn = sample.columns.find(({ field }) => field === "Id");
+    const idColumn = sample.columns
+      .flatMap((column) => (column.children?.length ? column.children : [column]))
+      .find(({ field }) => field === "Id");
 
     expect(idColumn?.cellClicked).toBeDefined();
     const opened = idColumn?.cellClicked?.(row, undefined);
@@ -54,18 +57,29 @@ describe("SampleComponent", () => {
     await expect(opened).resolves.toBe(false);
   });
 
-  it("searches loaded list titles for Title suggestions and tracks field feedback", async () => {
+  it("searches live SharePoint titles for suggestions and tracks field feedback", async () => {
     const sample = createSample();
+    const listItems = vi
+      .spyOn(SharepointChoiceUtils.prototype, "listItems")
+      .mockResolvedValue([
+        { Id: 1, Title: "Alpha Request" },
+        { Id: 3, Title: "ALPHA Follow-up" },
+      ]);
+
+    await expect(sample.titleTextOptions.search?.(" alpha ")).resolves.toEqual([
+      { Id: 1, Title: "Alpha Request" },
+      { Id: 3, Title: "ALPHA Follow-up" },
+    ]);
+    expect(listItems).toHaveBeenCalledWith(
+      "List",
+      expect.objectContaining({ select: ["Id", "Title"], filter: "substringof('alpha',Title)", pageSize: 10 }),
+    );
+
     sample.tableData["List items"] = [
       { Id: 1, Title: "Alpha Request" },
       { Id: 2, Title: "Beta Request" },
       { Id: 3, Title: "ALPHA Follow-up" },
     ];
-
-    expect(sample.titleTextOptions.search?.(" alpha ")).toEqual([
-      { Id: 1, Title: "Alpha Request" },
-      { Id: 3, Title: "ALPHA Follow-up" },
-    ]);
 
     sample.onChoiceChange({ field: "Title", value: "Alpha Request", target: document.createElement("input") });
     const state = {
@@ -119,6 +133,7 @@ describe("SampleComponent", () => {
     const sample = new SampleComponent(
       new ElementRef({ getAttribute: () => null } as unknown as HTMLElement),
       changeDetector,
+      TestBed.inject(SharepointChoiceRefresh),
     );
     sample.selectedRow = { Id: 12, Title: "Example" };
     vi.spyOn(SharepointChoiceUtils.prototype, "version").mockResolvedValue([
@@ -174,7 +189,10 @@ describe("SampleComponent", () => {
     await sample.loadList();
 
     expect(sample.editableFields.map(({ definition }) => definition.TypeAsString)).toEqual(["Text", ...types]);
-    expect(sample.columns.filter((column) => column.spec).map((column) => column.spec?.TypeAsString)).toEqual([
+    const specColumns = sample.columns
+      .flatMap((column) => (column.children?.length ? column.children : [column]))
+      .filter((column) => column.spec);
+    expect(specColumns.map((column) => column.spec?.TypeAsString)).toEqual([
       "Text",
       ...types.filter((type) => type !== "Attachments"),
     ]);
@@ -182,6 +200,7 @@ describe("SampleComponent", () => {
     expect(sample.editableFields.some(({ name }) => name.toLowerCase() === "metainfo")).toBe(false);
     expect(sample.columns.some(({ field }) => field?.toLowerCase() === "metainfo")).toBe(false);
     expect(listItems.mock.calls[0]?.[1]?.select).not.toContain("MetaInfo");
+    expect(listItems.mock.calls[0]?.[1]?.expand).toEqual(["Author", "Editor"]);
   });
 
   it("loads list items without waiting for the permission lookup", async () => {
