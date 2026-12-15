@@ -57,6 +57,31 @@ describe("SampleComponent", () => {
     await expect(opened).resolves.toBe(false);
   });
 
+  it("shows the document-type dropdown and notes textbox in the demo file list", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SampleComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SampleComponent);
+    vi.spyOn(fixture.componentInstance, "ngOnInit").mockResolvedValue();
+    fixture.componentInstance.startDemo();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const documents = [...fixture.nativeElement.querySelectorAll("app-choice")].find(
+      (field) => field.getAttribute("field") === "Documents",
+    );
+    const headers = [...(documents?.querySelectorAll("table.files th") ?? [])].map((header) =>
+      header.textContent?.trim(),
+    );
+
+    expect(headers.some((header) => header?.startsWith("File type"))).toBe(true);
+    expect(headers).toContain("Notes");
+    expect(documents?.querySelector('app-choice[field="DocumentType"]')).not.toBeNull();
+    expect(documents?.querySelector('app-choice[field="Notes"]')).not.toBeNull();
+    fixture.destroy();
+  });
+
   it("searches live SharePoint titles for suggestions and tracks field feedback", async () => {
     const sample = createSample();
     const listItems = vi

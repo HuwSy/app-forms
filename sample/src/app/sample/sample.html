@@ -131,7 +131,7 @@
       *ngIf="!loading"
       [allData]="tableData"
       [allCols]="columns"
-      [allTabs]="['List items', 'Recently modified']"
+      [allTabs]="tableTabs"
       [selectedTab]="'List items'"
       [export]="exportOptions"
       [loading]="loading"
@@ -407,7 +407,8 @@
             pasting an image into the rich text note, typing a short title to see pattern validation, choosing a colour
             then opening the multi-choice list (its options filter to match), or clicking the map link on the
             geolocation field to open Bing Maps. Attachments support drag and drop from local files, Outlook messages,
-            and Teams library links, with ZIP/MSG/EML extraction enabled.
+            and Teams library links, with ZIP/MSG/EML extraction enabled. The files-with-metadata example shows a
+            document-type dropdown and notes textbox as file columns.
           </p>
         </div>
         <button
@@ -440,7 +441,7 @@
           [override]="field.key === 'Title' ? demoTitleOverride : undefined"
           [text]="field.key === 'Title' ? titleTextOptions : undefined"
           [select]="field.key === 'MultiChoiceField' ? demoMultiChoiceOptions : selectOptions"
-          [file]="field.key === 'Attachments' ? fileOptions : undefined"
+          [file]="field.key === 'Documents' ? documentFileOptions : field.key === 'Attachments' ? fileOptions : undefined"
           (stateChange)="onDemoStateChange($event)">
         </app-choice>
       </ng-container>

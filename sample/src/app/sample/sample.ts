@@ -26,6 +26,7 @@ import type {
   SharepointChoiceRowValue,
   SharepointChoiceSearchResult,
   SharepointChoiceSelectOptions,
+  SharepointChoiceTabDefinition,
   SharepointChoiceTabs,
   SharepointChoiceColumn,
   SharepointChoiceTextOptions,
@@ -90,6 +91,7 @@ const DEMO_FIELDS: SharepointChoiceList = {
     Title: "Geolocation (opens in Bing Maps)",
   },
   Attachments: { TypeAsString: "Attachments", InternalName: "Attachments", Title: "Attachments" },
+  Documents: { TypeAsString: "Attachments", InternalName: "Documents", Title: "Files with metadata" },
 };
 
 /** Initial values for the self-contained demo form. */
@@ -110,6 +112,19 @@ function createDemoForm(): SharepointChoiceForm {
     URLField: { Description: "", Url: "" },
     GeolocationField: { Latitude: "51.5074", Longitude: "-0.1278" },
     Attachments: { results: [] },
+    Documents: {
+      results: [
+        {
+          FileName: "sample.pdf",
+          Length: 2048,
+          ListItemAllFields: {
+            Title: "Sample document",
+            DocumentType: "Guide",
+            Notes: "Example file notes",
+          },
+        },
+      ],
+    },
   };
 }
 
@@ -152,12 +167,21 @@ export class SampleComponent implements OnInit {
   columns: SharepointChoiceColumn[] = [
     {
       headerName: "Item",
+      className: "Accent6",
       children: [
-        { headerName: "ID", field: "Id", width: 80, filter: "number", cellClicked: (row) => this.openDetails(row) },
+        {
+          headerName: "ID",
+          field: "Id",
+          width: 80,
+          filter: "number",
+          className: "Accent5",
+          cellClicked: (row) => this.openDetails(row),
+        },
         {
           headerName: "Title",
           field: "Title",
           filter: "text",
+          className: "Accent3",
           cellClicked: (row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined) =>
             target instanceof HTMLElement && target.tagName === "APP-CHOICE" ? false : this.openDetails(row),
         },
@@ -165,11 +189,16 @@ export class SampleComponent implements OnInit {
     },
     {
       headerName: "Dates",
+      className: "Accent8",
       children: [
         { headerName: "Created", field: "Created", filter: "date" },
         { headerName: "Modified", field: "Modified", filter: "date" },
       ],
     },
+  ];
+  readonly tableTabs: SharepointChoiceTabDefinition[] = [
+    { tabName: "List items", className: "TabAccent3" },
+    { tabName: "Recently modified", className: "TabAccent8" },
   ];
   readonly fileOptions: SharepointChoiceFileOptions = {
     extract: true,
@@ -177,6 +206,25 @@ export class SampleComponent implements OnInit {
     accept: ".pdf,.docx,.xlsx,.zip,.eml,.msg,.txt",
     download: true,
     uploadonly: false,
+  };
+  readonly documentFileOptions: SharepointChoiceFileOptions = {
+    ...this.fileOptions,
+    doctype: "DocumentType",
+    doctypes: ["Guide", "Report", "Reference"],
+    notes: "Notes",
+    spec: {
+      DocumentType: {
+        TypeAsString: "Choice",
+        InternalName: "DocumentType",
+        Title: "Document type",
+        Choices: ["Guide", "Report", "Reference"],
+      },
+      Notes: {
+        TypeAsString: "Text",
+        InternalName: "Notes",
+        Title: "Notes",
+      },
+    },
   };
   /** Title suggestions come from a live SharePoint query with pattern validation. */
   readonly titleTextOptions: SharepointChoiceTextOptions = {
@@ -891,12 +939,21 @@ export class SampleComponent implements OnInit {
     const fixedColumns: SharepointChoiceColumn[] = [
       {
         headerName: "Item",
+        className: "Accent6",
         children: [
-          { headerName: "ID", field: "Id", width: 80, filter: "number", cellClicked: (row) => this.openDetails(row) },
+          {
+            headerName: "ID",
+            field: "Id",
+            width: 80,
+            filter: "number",
+            className: "Accent5",
+            cellClicked: (row) => this.openDetails(row),
+          },
           {
             headerName: "Title",
             field: "Title",
             filter: "text",
+            className: "Accent3",
             ...(titleEditable ? { spec: fields["Title"] } : {}),
             cellClicked: (row: SharepointChoiceRow, target: HTMLElement | EventTarget | undefined) =>
               target instanceof HTMLElement && target.tagName === "APP-CHOICE" ? false : this.openDetails(row),
@@ -905,6 +962,7 @@ export class SampleComponent implements OnInit {
       },
       {
         headerName: "Dates",
+        className: "Accent8",
         children: [
           { headerName: "Created", field: "Created", filter: "date" },
           { headerName: "Modified", field: "Modified", filter: "date" },
@@ -914,6 +972,7 @@ export class SampleComponent implements OnInit {
             field: "Title",
             filter: "none",
             sortable: false,
+            className: "Accent1",
             cellRenderer: (value, row) => this.statusDot(row["Title"] ?? value),
             headerTooltip: "Custom cellRenderer drawing a coloured dot per item",
           },
@@ -921,6 +980,7 @@ export class SampleComponent implements OnInit {
       },
       {
         headerName: "People",
+        className: "Accent3",
         children: [
           {
             headerName: "Created by",
