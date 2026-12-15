@@ -50,9 +50,24 @@ export default class AngularWrapperWebPart extends BaseClientSideWebPart<IAngula
         this.requireClientSide(src + '/vendor.js');
     }
 
+    // Keep only simple name="value" attribute pairs so injected tags/events cannot be passed through adt
+    const attributes = (this.properties.adt || '')
+      .replace(/<[^>]*>/g, '')
+      .match(/[a-zA-Z-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g)
+      ?.map((attribute) => {
+        const separator = attribute.indexOf('=');
+        const name = attribute.slice(0, separator).trim();
+        let value = attribute.slice(separator + 1).trim();
+        if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
+          value = value.slice(1, -1);
+        // drop anything that could break out of the quoted attribute or inject script/events
+        if (/["'`<>\\]|on[il]+\s*=/i.test(value)) return '';
+        return ` ${name}="${value.replace(/&/g, '&').replace(/"/g, '"')}"`;
+      })
+      .join('') || '';
     const tag = this.properties.tag.replace(/^<\//, '').replace(/^</, '').replace(/>$/, '');
     this.domElement.innerHTML = `
-      <${ tag } ${ (this.properties.adt || '').replace(/>/g, '') } context="${this.context.pageContext.web.absoluteUrl}">Loading app...</${ tag }>
+      <${ tag }${ attributes } context="${this.context.pageContext.web.absoluteUrl}">Loading app...</${ tag }>
     `;
 
     // suppress gulp serve warning when using this on workbench
