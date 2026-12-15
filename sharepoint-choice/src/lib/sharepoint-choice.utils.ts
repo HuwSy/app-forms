@@ -116,8 +116,11 @@ export interface SharepointChoiceListItemsOptions {
   pageSize?: number;
 }
 
-/** Checks whether a value is a non-null, non-array object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+/**
+ * Checks whether a value is a non-null, non-array object.
+ * Shared by the SharePoint Choice components and helpers for response validation.
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -1289,11 +1292,15 @@ export class SharepointChoiceUtils {
           // Intentionally aggressive recovery: remove stale interaction state before asking the user to retry.
           this.clearMsalInteractionState();
           if (!suppressAlert) alert(MapErrors(inner, "Error logging in:"));
-          throw `MSAL interaction_in_progress detected. Cleared stale keys (${staleKeys.length}${staleKeys.length > 0 ? `: ${staleKeys.join(", ")}` : ""})`;
+          throw new Error(
+            `MSAL interaction_in_progress detected. Cleared stale keys (${staleKeys.length}${staleKeys.length > 0 ? `: ${staleKeys.join(", ")}` : ""})`,
+          );
         }
 
         if (!suppressAlert) alert(MapErrors(inner, "Error logging in:"));
-        throw `Exception acquiring token silently or via popup for tenant ${tenancyOnMicrosoft || App.Tenancy} with error ${inner}`;
+        throw new Error(
+          `Exception acquiring token silently or via popup for tenant ${tenancyOnMicrosoft || App.Tenancy} with error ${MapErrors(inner)}`,
+        );
       }
     }
 
@@ -1316,7 +1323,8 @@ export class SharepointChoiceUtils {
 
       // return formatted data for 2xx, 4xx and 5xx will not return
       if (response.status == 204) return null;
-      if (response.status < 200 || response.status > 299) throw "Exception";
+      if (response.status < 200 || response.status > 299)
+        throw new Error(`Exception getting API data with status ${response.status} for ${apiUrl}.`);
 
       if (dataType == "json") {
         // Endpoint response schemas vary; keep JSON unknown until the consuming feature validates it.
@@ -1330,7 +1338,9 @@ export class SharepointChoiceUtils {
       return response;
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw `Exception getting API data with status ${response?.status ?? "no response"} response ${e} and body ${response && typeof response.text === "function" ? await response.text().catch(() => "<unreadable body>") : (response?.body ?? "")}`;
+      throw new Error(
+        `Exception getting API data with status ${response?.status ?? "no response"} response ${MapErrors(e)} and body ${response && typeof response.text === "function" ? await response.text().catch(() => "<unreadable body>") : (response?.body ?? "")}`,
+      );
     }
   }
 

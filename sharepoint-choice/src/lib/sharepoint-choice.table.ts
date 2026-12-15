@@ -10,7 +10,6 @@ import {
   OnInit,
   OnDestroy,
   ViewChild,
-  isDevMode,
 } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
@@ -39,6 +38,7 @@ import {
 import { SharepointChoiceComponent } from "./sharepoint-choice.component";
 import { SharepointChoiceLogging } from "./sharepoint-choice.logging";
 import { SharepointChoiceRender, SharepointChoiceRenderContent } from "./sharepoint-choice.render";
+import { isRecord } from "./sharepoint-choice.utils";
 import { Workbook } from "devextreme-exceljs-fork";
 
 /** Per-tab lists of column fields hidden from the table. */
@@ -86,11 +86,6 @@ interface SharepointChoiceOrder {
 
 /** Values that can appear in a column's distinct-value filter choices. */
 type SharepointChoiceDistinctValue = Exclude<SharepointChoiceRowValue, null | undefined>;
-
-/** Checks whether a value is a non-null, non-array object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Checks the recursive value shapes accepted for ordinary row values. */
 function isSharepointChoiceRowValue(value: unknown): value is SharepointChoiceRowValue {
@@ -342,13 +337,13 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   }
 
   private reportInvalidInput(path: string, expected: string, value: unknown): void {
-    if (!isDevMode()) return;
-    const actual = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
-    console.error(`[SharepointChoiceTable] Invalid ${path}: expected ${expected}; received ${actual}.`);
+    console.error(
+      `[SharepointChoiceTable] Invalid ${path}: expected ${expected}; received ${value === null ? "null" : Array.isArray(value) ? "array" : typeof value}.`,
+    );
   }
 
   private reportRuntimeError(context: string, error: unknown): void {
-    if (isDevMode()) console.error(`[SharepointChoiceTable] ${context} failed.`, error);
+    console.error(`[SharepointChoiceTable] ${context} failed.`, error);
   }
 
   private normalizeAllData(value: unknown): SharepointChoiceTabs {
@@ -1655,12 +1650,18 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
         cellTarget.querySelector<HTMLElement>("select, textarea, input")?.focus();
       }, 500);
     } else {
-      // get the trigger functions in priority order
-      const clickResult = col.cellClicked
-        ? col.cellClicked(row, eventTarget)
-        : this.rowClicked
-          ? this.rowClicked(row, eventTarget)
-          : undefined;
+      // get the trigger functions in priority order; consumer callback failures are reported and treated as unhandled
+      let clickResult: unknown;
+      try {
+        clickResult = col.cellClicked
+          ? col.cellClicked(row, eventTarget)
+          : this.rowClicked
+            ? this.rowClicked(row, eventTarget)
+            : undefined;
+      } catch (error) {
+        this.errorHandler.handleError(error);
+        clickResult = undefined;
+      }
       if (!col.cellClicked && !this.rowClicked) this.clicked.emit({ row, target: eventTarget });
       // ensure editing ends/doesnt exist but after using target above
       row._editing = undefined;
@@ -2036,14 +2037,9 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       this._latestFieldStates.set(row, fieldStates);
     }
     fieldStates.set(col.field, event.state);
-    if (
-      !this._handlingPaste &&
-      event.state.touched &&
-      this._pasteFieldStates.get(row)?.has(col.field)
-    ) {
+    if (!this._handlingPaste && event.state.touched && this._pasteFieldStates.get(row)?.has(col.field)) {
       this.clearPasteInvalid(row, col.field, event.state);
-    }
-    else this.updateRowEditState(col, row, event.state);
+    } else this.updateRowEditState(col, row, event.state);
   }
 
   private handleCellEdit(field: string | undefined, row: SharepointChoiceRow): void {
@@ -2153,38 +2149,50 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
         .flatMap((column) => (column.children?.length ? column.children : [column]))
         .find((column) => column.field === field)?.headerName ?? field;
     const errors = Object.keys(state.errors);
-    const descriptions = [...new Set(errors.map((error) => {
-      switch (error) {
-        case "paste":
-          return "pasted value is invalid";
-        case "required":
-        case "valueMissing":
-          return "a required value is missing";
-        case "pattern":
-        case "patternMismatch":
-          return "value does not match the required format";
-        case "min":
-        case "rangeUnderflow":
-          return "value is below the allowed minimum";
-        case "max":
-        case "rangeOverflow":
-          return "value is above the allowed maximum";
-        case "step":
-        case "stepMismatch":
-          return "value does not match the allowed increment";
-        case "typeMismatch":
-          return "value has an invalid format";
-        default:
-          return `value is invalid (${error})`;
-      }
-    }))];
+    const descriptions = [
+      ...new Set(
+        errors.map((error) => {
+          switch (error) {
+            case "paste":
+              return "pasted value is invalid";
+            case "required":
+            case "valueMissing":
+              return "a required value is missing";
+            case "pattern":
+            case "patternMismatch":
+              return "value does not match the required format";
+            case "min":
+            case "rangeUnderflow":
+              return "value is below the allowed minimum";
+            case "max":
+            case "rangeOverflow":
+              return "value is above the allowed maximum";
+            case "step":
+            case "stepMismatch":
+              return "value does not match the allowed increment";
+            case "typeMismatch":
+              return "value has an invalid format";
+            default:
+              return `value is invalid (${error})`;
+          }
+        }),
+      ),
+    ];
 
     return `${label}: ${descriptions.join("; ") || "value is invalid"}`;
   }
 
-  // calculate the row hyperlink only if there isnt editable, cell click, row click or clicked first
+  /**
+   * Calculates the row hyperlink only if there isnt editable, cell click, row click or clicked first.
+   * Consumer callback failures are reported to the error handler and render without a link.
+   */
   private hyperlink(row: SharepointChoiceRow): string | undefined {
-    return this.hyperlinkRow?.(row);
+    try {
+      return this.hyperlinkRow?.(row);
+    } catch (error) {
+      this.errorHandler.handleError(error);
+      return undefined;
+    }
   }
 
   private sharepointChoiceField(field: string): string {
@@ -2642,6 +2650,10 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return resultRows;
   }
 
+  /**
+   * Returns cached or freshly rendered cell content for a column renderer.
+   * Consumer renderer failures are reported to the error handler and render as empty content.
+   */
   private renderNode(
     col: SharepointChoiceColumn,
     value: SharepointChoiceRowValue,
@@ -2660,7 +2672,12 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     ]);
 
     if (!this._nodeCache.has(key)) {
-      this._nodeCache.set(key, col.cellRenderer(value, row, rowIndex));
+      try {
+        this._nodeCache.set(key, col.cellRenderer(value, row, rowIndex));
+      } catch (error) {
+        this.errorHandler.handleError(error);
+        this._nodeCache.set(key, null);
+      }
     }
     const content = this._nodeCache.get(key);
 

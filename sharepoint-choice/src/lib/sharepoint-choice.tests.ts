@@ -1862,7 +1862,8 @@ describe("SharepointChoiceComponent", () => {
       "Email append error: Test message.eml with error A broker with this code already exists. Choose a different code.";
 
     try {
-      await expect(component.outlook(transfer)).rejects.toBe(message);
+      // Aggregated retrieval failures are thrown as Error objects with the combined message.
+      await expect(component.outlook(transfer)).rejects.toThrow(message);
       expect(showAlert).toHaveBeenCalledWith(`Error retrieving item(s):\n\n${message}`);
     } finally {
       contextWindow._spPageContextInfo = previousContext;

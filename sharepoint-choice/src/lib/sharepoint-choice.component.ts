@@ -23,7 +23,7 @@ import PostalMime, { type Attachment as PostalMimeAttachment } from "postal-mime
 import { loadAsync } from "@turbowarp/jszip";
 import { Subject, Subscription } from "rxjs";
 import { debounceTime } from "rxjs/operators";
-import { SharepointChoiceUtils, MapErrors } from "./sharepoint-choice.utils";
+import { SharepointChoiceUtils, MapErrors, isRecord } from "./sharepoint-choice.utils";
 import { CommonModule } from "@angular/common";
 import { FormsModule, NgModel } from "@angular/forms";
 import { SharepointChoiceLogging } from "./sharepoint-choice.logging";
@@ -90,11 +90,6 @@ let nextChoiceAccessibilityId = 0;
 
 /** Positional fields used to resolve a Teams-dropped SharePoint file reference. */
 type SharePointFileItemKey = [unknown, string, string, string | number];
-
-/** Checks whether a value is a non-null, non-array object. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Reads the SharePoint REST `results` collection when it is present. */
 function readResults(value: unknown): unknown[] | undefined {
@@ -466,10 +461,16 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
   private textKey?: Subject<string>;
   private userKey?: Subject<string>;
+  /** Aborts the in-flight lookup label request when a newer one starts. */
+  private lookupLabelController?: AbortController;
+  /** Aborts the in-flight SharePoint lookup search when a newer one starts. */
+  private textSearchController?: AbortController;
 
   private loadingUserIds: number[] = [];
   private displayedUsers: SharepointChoiceUser[] = [];
   private userLoadRetryAt = new Map<number, number>();
+  /** True while an attachment add() upload sequence is running so concurrent adds are serialized. */
+  private addingFiles = false;
   private destroyed = false;
   private textSearchRequestId = 0;
   private userSearchRequestId = 0;
@@ -1326,6 +1327,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
    */
   private async onUpTextSearch(searchText: string): Promise<void> {
     const requestId = ++this.textSearchRequestId;
+    // Abort any in-flight lookup request so only the latest search result is applied.
+    this.textSearchController?.abort();
+    const controller = new AbortController();
+    this.textSearchController = controller;
     try {
       const fieldType = this.get("TypeAsString");
       let matches: SharepointChoiceSearchResult[] = [];
@@ -1337,6 +1342,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
         if (lookupListId && lookupFieldName && searchText.trim()) {
           const escapedSearchText = searchText.replace(/'/g, "''");
+          // Stale searches are detected by request id/abort check below; PnP IItems has no signal support.
           const response: unknown = await sharepointUtils.sp.web.lists
             .getById(lookupListId)
             .items.select("Id", lookupFieldName)
@@ -1348,11 +1354,12 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
         matches = normalizeSearchResults(await this.text.search(searchText, this.text.parent));
       }
 
-      if (requestId !== this.textSearchRequestId) return;
+      if (requestId !== this.textSearchRequestId || controller.signal.aborted) return;
       this.results = matches;
       this.pos = -1;
     } catch (error) {
-      if (requestId !== this.textSearchRequestId) return;
+      // Stale or aborted requests are ignored; only the latest failure is reported.
+      if (requestId !== this.textSearchRequestId || controller.signal.aborted) return;
       this.results = [];
       this.pos = -1;
       this.errorHandler.handleError(error);
@@ -1396,6 +1403,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
    */
   private async lookupLabel(): Promise<void> {
     const requestId = ++this.lookupLabelRequestId;
+    // Abort any in-flight label request so only the latest result is applied.
+    this.lookupLabelController?.abort();
+    const controller = new AbortController();
+    this.lookupLabelController = controller;
     if (!this._form || !this.field) return;
     const type = this.get("TypeAsString");
     if (type != "Lookup" && type != "LookupMulti") return;
@@ -1428,6 +1439,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     try {
       const labels = await Promise.all(
         lookupIds.map(async (id) => {
+          // Stale requests are detected by request id/abort check below; PnP IItem has no signal support.
           const response: unknown = await sharepointUtils.sp.web.lists
             .getById(lookupListId)
             .items.getById(id)
@@ -1437,7 +1449,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
           return { id, label: value == null ? "" : String(value) };
         }),
       );
-      if (requestId !== this.lookupLabelRequestId || form !== this.form) return;
+      if (requestId !== this.lookupLabelRequestId || controller.signal.aborted || form !== this.form) return;
       const currentValue = form[this.field + "Id"];
       const rawCurrentIds =
         type == "LookupMulti" ? (readResults(currentValue) ?? []) : currentValue == null ? [] : [currentValue];
@@ -1450,7 +1462,8 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       else this.lookupLabels = labels;
       this.chRef.markForCheck();
     } catch (error) {
-      if (requestId !== this.lookupLabelRequestId) return;
+      // Stale or aborted requests are ignored; only the latest failure is reported.
+      if (requestId !== this.lookupLabelRequestId || controller.signal.aborted) return;
       this.errorHandler.handleError(error);
     }
   }
@@ -1788,67 +1801,90 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
   /**
    * Reads selected files and appends valid files to the form attachment collection.
-   * Oversized/read failures are shown in one alert and then thrown as a combined message.
+   * Concurrent calls are serialized so attachments are appended in a stable order.
+   * Oversized/read failures are shown in one alert and then thrown as a combined error.
+   * Reading stops between files once the component is destroyed.
    * @param inputFile File input or drag transfer containing files.
    */
   private async add(inputFile: HTMLInputElement | DataTransfer) {
     if (!inputFile.files?.length) return;
 
-    const filesToAdd = Array.from(inputFile.files);
-    const errors: string[] = [];
+    // Wait for any in-flight add sequence so concurrent uploads cannot interleave.
+    while (this.addingFiles) await new Promise((resolve) => setTimeout(resolve, 10));
+    this.addingFiles = true;
 
-    const readAndAppendFile = (fileToAdd: File): Promise<void> => {
-      return new Promise((resolve, reject) => {
-        const fileReader = new FileReader();
+    try {
+      const filesToAdd = Array.from(inputFile.files);
+      const errors: string[] = [];
 
-        fileReader.onload = () => {
-          if (!(fileReader.result instanceof ArrayBuffer)) {
-            reject("Expected FileReader to return an ArrayBuffer");
+      const readAndAppendFile = (fileToAdd: File): Promise<void> => {
+        return new Promise((resolve, reject) => {
+          if (this.destroyed) {
+            reject(new Error("File read skipped because the component was destroyed."));
             return;
           }
 
-          this.appendFile(fileToAdd.name, fileReader.result, this.attachmentResults())
-            .then(resolve)
-            .catch((error) => {
-              reject(error ?? "Unknown file add error");
-            });
-        };
+          const fileReader = new FileReader();
 
-        fileReader.onerror = () => {
-          reject(fileReader.error ?? "Unknown file read error");
-        };
+          fileReader.onload = () => {
+            // Stop before the memory-heavy append once the component is destroyed.
+            if (this.destroyed) {
+              reject(new Error("File add skipped because the component was destroyed."));
+              return;
+            }
+            if (!(fileReader.result instanceof ArrayBuffer)) {
+              reject(new Error("Expected FileReader to return an ArrayBuffer"));
+              return;
+            }
 
-        fileReader.onabort = () => {
-          reject("File read was aborted");
-        };
+            this.appendFile(fileToAdd.name, fileReader.result, this.attachmentResults())
+              .then(resolve)
+              .catch((error: unknown) => {
+                reject(error instanceof Error ? error : new Error(MapErrors(error ?? "Unknown file add error")));
+              });
+          };
 
-        fileReader.readAsArrayBuffer(fileToAdd);
-      });
-    };
+          fileReader.onerror = () => {
+            reject(fileReader.error ?? new Error("Unknown file read error"));
+          };
 
-    for (const fileToAdd of filesToAdd) {
-      if (fileToAdd.size > SharepointChoiceComponent.maxFileSizeBytes) {
-        errors.push(`File error: ${fileToAdd.name} exceeds the ${this.maxFileSizeLabel} file size limit`);
-        continue;
+          fileReader.onabort = () => {
+            reject(new Error("File read was aborted"));
+          };
+
+          fileReader.readAsArrayBuffer(fileToAdd);
+        });
+      };
+
+      for (const fileToAdd of filesToAdd) {
+        // Stop reading further files once the component is destroyed.
+        if (this.destroyed) break;
+
+        if (fileToAdd.size > SharepointChoiceComponent.maxFileSizeBytes) {
+          errors.push(`File error: ${fileToAdd.name} exceeds the ${this.maxFileSizeLabel} file size limit`);
+          continue;
+        }
+
+        try {
+          await readAndAppendFile(fileToAdd);
+        } catch (error: unknown) {
+          errors.push(`File error: ${fileToAdd.name} with error ${MapErrors(error ?? "Unknown error")}`);
+        }
       }
 
-      try {
-        await readAndAppendFile(fileToAdd);
-      } catch (error: unknown) {
-        errors.push(`File error: ${fileToAdd.name} with error ${MapErrors(error ?? "Unknown error")}`);
+      if (inputFile instanceof HTMLInputElement) {
+        setTimeout(() => {
+          inputFile.value = "";
+        }, 0);
       }
-    }
 
-    if (inputFile instanceof HTMLInputElement) {
-      setTimeout(() => {
-        inputFile.value = "";
-      }, 0);
-    }
-
-    if (errors.length > 0) {
-      const errorMessages = errors.join("\n");
-      alert(`Error adding file(s):\n\n${errorMessages}`);
-      throw errorMessages;
+      if (errors.length > 0) {
+        const errorMessages = errors.join("\n");
+        alert(`Error adding file(s):\n\n${errorMessages}`);
+        throw new Error(errorMessages);
+      }
+    } finally {
+      this.addingFiles = false;
     }
   }
 
@@ -2033,7 +2069,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     if (errors.length > 0) {
       const errorMessages = errors.join("\n");
       alert(`Error retrieving item(s):\n\n${errorMessages}`);
-      throw errorMessages;
+      throw new Error(errorMessages);
     }
   }
 
@@ -2045,22 +2081,18 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     // dont double load the script
     if (document.getElementById("officejs") || this.officeApi) return;
     // try and determine if we are in an office addin
-    try {
-      if (
-        "IsOfficeURLSchemes" in window ||
-        window.location.search.includes("_host_Info=") ||
-        window.location.search.includes("spc_addin=1")
-      ) {
-        throw "In an addin";
-      }
-      if (window.top != window.self) {
-        throw "In an iframe, likely an addin";
-      }
-      // unlikely to be an addin
-      return;
-    } catch {
-      // continue as its probably an addin
+    let isAddin = false;
+    if (
+      "IsOfficeURLSchemes" in window ||
+      window.location.search.includes("_host_Info=") ||
+      window.location.search.includes("spc_addin=1")
+    ) {
+      isAddin = true;
+    } else if (window.top != window.self) {
+      isAddin = true;
     }
+    // unlikely to be an addin
+    if (!isAddin) return;
     // load the office.js script as web/pwa apps are iframes and full clients are not with no obvious way to detect if its needed
     const officeScript = document.createElement("script");
     officeScript.src = "https://appsforoffice.microsoft.com/lib/1/hosted/office.js";
@@ -2105,7 +2137,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     );
   }
 
-  /** Imports selected Outlook messages from the Office add-in into the attachment field. */
+  /**
+   * Imports selected Outlook messages from the Office add-in into the attachment field.
+   * Shared-mailbox items resolve their target mailbox first; failures are shown in the
+   * component alert and forwarded to the error handler.
+   */
   private async importOutlook(): Promise<void> {
     const office = this.officeApi;
     if (!office) return;
@@ -2190,7 +2226,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     if (errors.length) throw new Error(errors.join("\n"));
   };
 
-  /** Reads the open Office document in slices and appends it to the attachment field. */
+  /**
+   * Reads the open Office document in 64 KB slices and appends it to the attachment field.
+   * Loading state, alerts, and error handling are managed for the whole import; oversized
+   * documents fail with the configured file size limit message.
+   */
   private importOffice() {
     const office = this.officeApi;
     if (!office) return;
@@ -2294,7 +2334,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
               fileName += ".vsdx";
               break;
             default:
-              throw "Unknown Office type, unable to save file";
+              throw new Error("Unknown Office type, unable to save file");
           }
         }
 

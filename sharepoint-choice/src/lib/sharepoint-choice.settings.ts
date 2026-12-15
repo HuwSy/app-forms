@@ -1,4 +1,6 @@
 // Load configuration from JSON file
+import { isRecord } from "./sharepoint-choice.utils";
+
 interface EnvironmentMapping {
   patterns: string[];
   environment: string;
@@ -29,10 +31,6 @@ interface AppConfigurationData {
   apiServers?: AppConfiguration["ApiServers"];
   apiToken?: AppConfiguration["ApiToken"];
   apiMap?: AppConfiguration["ApiMap"];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isStringRecord(value: unknown): value is Record<string, string> {
