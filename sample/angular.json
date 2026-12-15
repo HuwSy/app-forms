@@ -55,6 +55,15 @@
           },
           "defaultConfiguration": "production"
         },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "buildTarget": "sample:build:development",
+            "tsConfig": "tsconfig.spec.json",
+            "include": ["src/**/*.spec.ts"],
+            "runner": "vitest"
+          }
+        },
         "serve": {
           "builder": "@angular/build:dev-server",
           "configurations": {

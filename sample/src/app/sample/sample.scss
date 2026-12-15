@@ -95,6 +95,15 @@ input {
   font: inherit;
 }
 
+textarea,
+select {
+  min-width: 220px;
+  padding: 9px 11px;
+  border: 1px solid #aebdcb;
+  border-radius: 5px;
+  font: inherit;
+}
+
 button {
   padding: 9px 14px;
   border: 1px solid transparent;
@@ -214,9 +223,8 @@ button:disabled {
   background: rgb(0 0 0 / 45%);
 }
 
-.DetailsModal {
-  width: min(720px, 100%);
-  max-height: 85vh;
+.DetailsModal,
+.ApiModal {
   overflow: auto;
   padding: 20px;
   border-radius: 8px;
@@ -224,8 +232,84 @@ button:disabled {
   box-shadow: 0 4px 18px rgb(0 0 0 / 25%);
 }
 
-.DetailsModal pre {
-  max-height: 55vh;
+.DetailsModal {
+  width: min(720px, 100%);
+  max-height: 85vh;
+}
+
+.ApiModal {
+  width: min(760px, 100%);
+  max-height: 90vh;
+}
+
+.ConfigUpload {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.ConfigUpload input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ApiFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ApiFields label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.ApiFields input,
+.ApiFields select,
+.ApiFields textarea,
+.UtilityControls input,
+.UtilityControls textarea,
+.UtilityText textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.ApiBody {
+  grid-column: 1 / -1;
+}
+
+.UtilitySection {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #dce4ec;
+}
+
+.UtilityControls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.UtilityControls label,
+.UtilityText {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.DetailsModal pre,
+.ApiResult pre,
+.History pre,
+.UtilitySection pre {
+  max-height: 35vh;
   overflow: auto;
   padding: 14px;
   border-radius: 5px;
@@ -270,5 +354,9 @@ button:disabled {
   .SearchBox,
   .SearchBox input {
     width: 100%;
+  }
+
+  .ApiFields {
+    grid-template-columns: 1fr;
   }
 }

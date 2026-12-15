@@ -44,15 +44,30 @@ The sample app demonstrates how to:
 
 - load list items and permissions from the current SharePoint site with `SharepointChoiceUtils`
 - search, sort, select, and export list rows with `SharepointChoiceTable`
+- switch the table into all-row inline editing and save valid dirty rows back to SharePoint
 - open a consumer-defined details modal from a table cell callback
+- load SharePoint version history for the selected item
+- search the site, check list permissions, and exercise folder, file, and folder-item helpers
 - generate an editable form from the selected list's field metadata with `SharepointChoiceComponent`
-- render the field types and attachment controls supported by the list schema
+- render every field type supported by the library, including attachments, and call an MSAL-authenticated API
 
 The sample component selector is:
 
 ```html
 <app-sample></app-sample>
 ```
+
+`SharepointChoiceRefresh` is an injectable service for notifying controls about in-place form or schema mutations:
+
+```ts
+refresh.refreshForm(form, "Title");
+refresh.refreshSpec(fields, "Title");
+refresh.refresh({ form, spec: fields, field: "Title" });
+```
+
+Its `changes$` observable also exposes the underlying `SharepointChoiceEvent` stream. `SharepointChoiceLogging`
+implements Angular's `ErrorHandler`, logs errors locally, and sends configured error records to Grafana when endpoints
+are configured.
 
 ### `angular-wrapper`
 
@@ -98,18 +113,36 @@ From `sample`:
 
 ```bash
 npm install --include=peer --install-links
+npm --prefix ../sharepoint-choice install --omit=dev --include=peer --install-links
 npm start
 ```
 
 Notes:
 
 - `npm start` serves the sample in development mode and compiles the library directly from `sharepoint-choice/src`; edits in either project trigger a sample rebuild without repackaging or reinstalling the library
-- The sample depends on the local library source, so no library package build or `dist` output is needed to install or run the sample
+- The sample depends on the local library source, so no library package build or `dist` output is needed; install the library's peer dependencies so its source imports resolve
 - `npm run bundle` also builds the sample against the local library source
 - the sample app uses Angular's `@angular/build:application` builder
 - with that builder, browser assets are emitted under the `browser` output directory by default
 - `npm start` runs the HTTPS development server on `https://localhost:443`
 - the sample opens the SharePoint list named `List` by default; enter another list title in the page or use `?list=YourList`
+
+Run the sample unit tests from `sample`:
+
+```bash
+npm test
+```
+
+To exercise all field renderers in the live sample, use a SharePoint list with one editable column of each supported type:
+`Boolean`, `MultiChoice`, `Choice`, `Integer`, `Number`, `Currency`, `DateTime`, `Text`, `Lookup`, `LookupMulti`,
+`Note`, `Geolocation`, `URL`, `User`, and `UserMulti`. Include attachments on the list; the sample adds the
+`Attachments` control even when SharePoint omits it from field metadata. Attachments are edited in the item form, not
+in the row editor. Configure lookup source lists and person scopes as needed. The sample's **Edit all rows** toggle
+uses each inline-editable column's SharePoint field spec; save only valid edits with
+**Save inline edits**. The **Call API** dialog accepts a JSON configuration upload to prefill the tenant and client ID,
+or those values can be entered manually along with the scope, URL, method, response type, and optional JSON body. It
+also offers the library's configured-endpoint `msalApi` path for environment-specific API mappings. API calls require
+an app registration and delegated permissions authorized for the current host.
 
 Given the current `sample/angular.json`, the bundled browser assets are expected under:
 
@@ -139,7 +172,7 @@ The root VS Code launch configuration **SharePoint hosted workbench (DEV)** star
 
 Before pressing F5:
 
-1. Install dependencies in `sample` (`npm install --include=peer --install-links`) and `angular-wrapper`; install `sharepoint-choice` dependencies separately if building or testing the library package.
+1. Install dependencies in `sample` (`npm install --include=peer --install-links`), the library's peer dependencies (`npm --prefix ../sharepoint-choice install --omit=dev --include=peer --install-links`), and `angular-wrapper`; install the library's dev dependencies too when building or testing the library package.
 2. No library build is needed for the sample; it compiles the local source directly.
 3. Generate and place the trusted localhost certificate files as described above.
 4. Ensure the `Angular Wrapper` app is available on the DEV site so the hosted workbench can add it.
@@ -255,6 +288,7 @@ The component currently contains renderers for:
 - `DateTime`
 - `Text`
 - `Lookup`
+- `LookupMulti`
 - `Note`
 - `Geolocation`
 - `URL`
@@ -267,7 +301,7 @@ Notes:
 - `Lookup` includes built-in SharePoint list search against `LookupList` and `LookupField`, and keeps a display label visible for loaded or disabled values
 - `Currency` uses locale-aware display and parsing based on the field LCID, with shared locale and currency-region maps exported from `sharepoint-choice.models.ts`
 - `Geolocation` renders latitude and longitude inputs and shows a map link when both coordinates are present
-- the shared field model still includes `LookupMulti`, but this component does not currently contain a dedicated render case for it
+- `LookupMulti` renders SharePoint multi-lookup selection with search, labels, and removal controls
 - rich text note fields are supported through `@bobbyquantum/ngx-editor` when the field metadata indicates rich text
 
 ### Locale and country coverage for currency
@@ -286,18 +320,18 @@ If an LCID or region is not in the built-in map, the component falls back to `en
 
 ### Inputs
 
-| Input      | Type                    | Description                                   |
-| ---------- | ----------------------- | --------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------- |
-| `form`     | `SharepointChoiceForm`  | Backing object for the field values.          |
-| `spec`     | `SharepointChoiceList   | undefined`                                    | List field metadata keyed by internal name. |
-| `override` | `string                 | SharepointChoiceField                         | undefined`                                  | Metadata override for the current field. String values are parsed as JSON. |
-| `disabled` | `boolean`               | Disables the control.                         |
-| `versions` | `SharepointChoiceForm[] | undefined`                                    | Version history for display helpers.        |
-| `prefix`   | `string`                | Prefix added to generated form control names. |
-| `field`    | `string`                | Internal field name to bind.                  |
-| `text`     | `object`                | Text and note field configuration.            |
-| `select`   | `object`                | Choice field configuration.                   |
-| `file`     | `object`                | Attachment and document field configuration.  |
+| Input      | Type                                        | Description                                                   |
+| ---------- | ------------------------------------------- | ------------------------------------------------------------- |
+| `form`     | `SharepointChoiceForm`                      | Backing object for the field values.                          |
+| `spec`     | `SharepointChoiceList \| undefined`         | List field metadata keyed by internal name.                   |
+| `override` | `string \| SharepointChoiceField \| undefined` | Metadata override; strings are parsed as JSON.             |
+| `disabled` | `boolean`                                   | Disables the control.                                         |
+| `versions` | `SharepointChoiceForm[] \| undefined`       | Version history for display helpers.                          |
+| `prefix`   | `string`                                    | Prefix added to generated form control names.                 |
+| `field`    | `string`                                    | Internal field name to bind.                                  |
+| `text`     | `SharepointChoiceTextOptions`               | Text and note field configuration.                            |
+| `select`   | `SharepointChoiceSelectOptions`              | Choice field configuration.                                   |
+| `file`     | `SharepointChoiceFileOptions`                | Attachment and document field configuration.                 |
 
 `tooltip` is internal component state, not a public input.
 
@@ -327,7 +361,7 @@ import type { SharepointChoiceSearchResult } from 'sharepoint-choice';
 | `pattern` | Regex validation pattern for text input.      |
 | `height`  | Textarea height in pixels.                    |
 | `width`   | Minimum width in pixels.                      |
-| `search`  | Async callback for autocomplete results.      |
+| `search`  | Callback for autocomplete results.            |
 | `select`  | Callback when an autocomplete item is chosen. |
 | `parent`  | Optional callback context object.             |
 
@@ -337,7 +371,7 @@ import type { SharepointChoiceSearchResult } from 'sharepoint-choice';
 {
   none?: string;
   other?: string;
-  filter?: Function;
+  filter?: (choice: string, index: number, choices: string[], context: { form: SharepointChoiceForm }) => boolean;
 }
 ```
 
@@ -395,6 +429,9 @@ import type { SharepointChoiceSearchResult } from 'sharepoint-choice';
 | `value`  | Updated value. For multi-value structures, `.results` is emitted where applicable.              |
 | `target` | The component host element, not necessarily the inner native control that triggered the update. |
 
+`stateChange` emits `SharepointChoiceFieldStateEvent` with the internal field name and the current dirty, touched,
+validity, disabled, pending, and validation-error state.
+
 ### Behavior summary
 
 - initializes SharePoint-shaped values for fields such as `MultiChoice`, `UserMulti`, `URL`, and `Attachments`
@@ -431,26 +468,27 @@ Sorting is configured independently for each tab, and multiple sort columns can 
 
 ### Inputs
 
-| Input              | Type                           | Description                                    |
-| ------------------ | ------------------------------ | ---------------------------------------------- | ----------------------------------------------------------- |
-| `allData`          | `SharepointChoiceTabs`         | Full dataset keyed by tab name.                |
-| `allCols`          | `SharepointChoiceColumn[]`     | Column definitions.                            |
-| `allTabs`          | `string[]`                     | Optional explicit tab order.                   |
-| `selectedTab`      | `string                        | undefined`                                     | Active tab.                                                 |
-| `pageSize`         | `number`                       | Rows per page.                                 |
-| `loading`          | `boolean`                      | Loading state.                                 |
-| `search`           | `SharepointChoiceRowChild      | undefined`                                     | External search filter applied before per-column filtering. |
-| `prefix`           | `string`                       | Prefix for local storage keys.                 |
-| `refreshKey`       | `unknown`                      | Refresh in-place data changes; preserves dirty row state. |
-| `tableHeight`      | `string`                       | Table container height.                        |
-| `allEditing`       | `boolean`                      | Render editable cells in edit mode by default. |
-| `allowHideColumns` | `boolean`                      | Enable hide/show UX.                           |
-| `showEmptyTabs`    | `boolean`                      | Include tabs with no rows.                     |
-| `allowSelection`   | `boolean`                      | Enable row selection UI.                       |
-| `rowClicked`       | `Function                      | undefined`                                     | Optional row click callback.                                |
-| `hyperlinkRow`     | `Function                      | undefined`                                     | Optional row-to-URL callback.                               |
-| `hyperlinkTarget`  | `string`                       | Link target for hyperlink rows.                |
-| `export`           | `SharepointChoiceExportOptions | undefined`                                     | Export configuration.                                       |
+| Input              | Type                               | Description                                                    |
+| ------------------ | ---------------------------------- | -------------------------------------------------------------- |
+| `allData`          | `SharepointChoiceTabs`             | Full dataset keyed by tab name.                                |
+| `allCols`          | `SharepointChoiceColumn[]`         | Column definitions.                                            |
+| `allTabs`          | `SharepointChoiceTabDefinition[]`  | Optional tab order and accent classes.                         |
+| `selectedTab`      | `string \| undefined`              | Active tab.                                                    |
+| `pageSize`         | `number \| string`                 | Rows per page.                                                 |
+| `loading`          | `boolean`                          | Loading state.                                                 |
+| `search`           | `SharepointChoiceRowChild \| undefined` | External filter applied before per-column filtering.      |
+| `prefix`           | `string`                           | Prefix for local storage keys.                                 |
+| `refreshKey`       | `unknown`                          | Refresh in-place data changes; preserves dirty row state.      |
+| `tableHeight`      | `string`                           | Table container height.                                        |
+| `allEditing`       | `boolean`                          | Render editable cells in edit mode by default.                 |
+| `allowHideColumns` | `boolean`                          | Enable hide/show UX.                                           |
+| `showEmptyTabs`    | `boolean`                          | Include tabs with no rows.                                     |
+| `allowSelection`   | `boolean`                          | Enable row selection UI.                                       |
+| `rowClicked`       | `SharepointChoiceRowClickHandler \| undefined` | Optional row click callback.                         |
+| `hyperlinkRow`     | `SharepointChoiceHyperlinkRowHandler \| undefined` | Optional row-to-URL callback.                       |
+| `hyperlinkTarget`  | `string`                           | Link target for hyperlink rows.                                |
+| `export`           | `SharepointChoiceExportOptions \| undefined` | Export configuration.                                  |
+| `share`            | `boolean`                          | Show the copy-view-link action.                                |
 
 ### Outputs
 
@@ -497,24 +535,30 @@ If no context is supplied, the utility attempts to derive one from the current S
 ### Method summary
 
 | Method                                                                                       | Returns                                 | Purpose                                                                          |
-| -------------------------------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------- |
+| -------------------------------------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------- |
 | `permissions()`                                                                              | `Promise<SharepointChoicePermission>`   | Builds a flattened permission or group map for the current user.                 |
 | `hasPermission(object, permissions)`                                                         | `Promise<boolean>`                      | Checks effective SharePoint permissions against `PermissionKind` values.         |
 | `search(query, limit?, page?, sort?, select?, detail?, filter?)`                             | `Promise<SearchResults>`                | Runs SharePoint search.                                                          |
 | `fields(listTitle)`                                                                          | `Promise<SharepointChoiceList>`         | Loads and normalizes list field metadata.                                        |
-| `data(id, listTitle)`                                                                        | `Promise<SharepointChoiceForm>`         | Loads one list item and normalizes values.                                       |
+| `data(id, listTitle, suppressAlert?)`                                                        | `Promise<SharepointChoiceForm>`         | Loads one list item and normalizes values.                                       |
 | `version(id, listTitle, spec?)`                                                              | `Promise<SharepointChoiceForm[]>`       | Loads version history and computes changed fields.                               |
-| `msalApi(endpoint, tokenRole, method?, body?, dataType?, environment?, signal?)`             | `Promise<any>`                          | Calls a mapped API using a reused MSAL client; accepts an optional abort signal. |
-| `callApi(tenant, clientId, scope, url?, method?, body?, dataType?, suppressAlert?, signal?)` | `Promise<any>`                          | Generic MSAL-authenticated API caller; accepts an optional abort signal.         |
-| `save(form, original, listTitle)`                                                            | `Promise<number>`                       | Creates or updates a SharePoint list item and attachments.                       |
-| `param(name)`                                                                                | `string                                 | undefined`                                                                       | Reads a query-string parameter. |
+| `listItems(listTitle, options?)`                                                             | `Promise<TItem[]>`                      | Loads all list item pages with optional filter, expand, select, order, and page size. |
+| `msalApi(endpoint, tokenRole, method?, body?, dataType?, environment?, signal?)`             | `Promise<TResponse \| null>`            | Calls a mapped API using a reused MSAL client; accepts an optional abort signal. |
+| `callApi(tenant, clientId, scope, url?, method?, body?, dataType?, suppressAlert?, signal?)` | `Promise<unknown>`                      | Generic MSAL-authenticated API caller; accepts an optional abort signal.         |
+| `save(form, original, listTitle, suppressAlert?)`                                            | `Promise<number>`                       | Creates or updates a SharePoint list item and attachments.                       |
+| `saveFolderListItem(form, original, listTitle, folderPath, additionalProps?, suppressAlert?)` | `Promise<{ id: number; folderPath: string }>` | Creates or updates a list item inside a folder.                          |
+| `param(name)`                                                                                | `string \| undefined`                   | Reads a query-string parameter.                                                   |
 | `ensurePath(path, start)`                                                                    | `Promise<void>`                         | Ensures a folder path exists.                                                    |
-| `getRoot(list)`                                                                              | `Promise<string>`                       | Returns a list root folder URL.                                                  |
-| `getFiles(path, additional?)`                                                                | `Promise<SharepointChoiceAttachment[]>` | Loads files and list item metadata from a folder.                                |
-| `relocateFolder(source, destination)`                                                        | `Promise<string                         | null>`                                                                           | Moves a folder.                 |
-| `saveFiles(path, additional?, url?, files?, metadata?)`                                      | `Promise<void>`                         | Saves uploaded files and applies metadata.                                       |
+| `getRoot(listTitle)`                                                                         | `Promise<string>`                       | Returns a list root folder URL.                                                  |
+| `getFiles(path, additionalPath?)`                                                            | `Promise<SharepointChoiceAttachment[]>` | Loads files and list item metadata from a folder.                                |
+| `relocateFolder(source, destination)`                                                        | `Promise<string \| null>`               | Moves a folder.                                                                  |
+| `saveFiles(path, additionalPath, requestUrl, attachments, metadata, suppressAlert?)`          | `Promise<void>`                         | Saves uploaded files and applies metadata.                                       |
 
 `callApi` and `msalApi` return raw API payloads; assign those results to `unknown` and validate their shape before accessing properties.
+`callApi` supports JSON, text, buffer, no-body, and MIME-type responses. `saveFiles` accepts
+`{ results: SharepointChoiceAttachment[] }`; each attachment can carry upload data, metadata, or a deletion marker.
+`requestUrl` is an optional `{ Url, Description }` value applied as the common `Request` metadata. For
+`saveFolderListItem`, `additionalProps` can specify a `leafName` and SharePoint `objectType` (`0`, `1`, or `2`).
 
 ### Important note on `permissions()`
 

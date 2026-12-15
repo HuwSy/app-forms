@@ -36,6 +36,25 @@
       [disabled]="loading || editableFields.length === 0">
       + New item
     </button>
+    <button
+      type="button"
+      class="SecondaryButton"
+      (click)="allEditing = !allEditing">
+      {{ allEditing ? 'Exit edit all' : 'Edit all rows' }}
+    </button>
+    <button
+      type="button"
+      class="SecondaryButton"
+      (click)="saveInlineChanges()"
+      [disabled]="saving || dirtyRowCount === 0">
+      {{ saving ? 'Saving…' : 'Save inline edits (' + dirtyRowCount + ')' }}
+    </button>
+    <button
+      type="button"
+      class="SecondaryButton"
+      (click)="openApiModal()">
+      Call API
+    </button>
   </section>
 
   <div
@@ -78,7 +97,7 @@
     <div class="PanelHeading">
       <div>
         <h2>{{ listTitle }} items</h2>
-        <p>Filter by field type, pin or hide columns, select rows, export results, and open item details.</p>
+        <p>Switch views, filter by field type, pin or hide columns, select rows, export, and open item details.</p>
       </div>
       <label class="SearchBox">
         <span class="VisuallyHidden">Filter list items by title</span>
@@ -100,21 +119,166 @@
       *ngIf="!loading"
       [allData]="tableData"
       [allCols]="columns"
-      [allTabs]="['List items']"
+      [allTabs]="['List items', 'Recently modified']"
       [selectedTab]="'List items'"
       [export]="exportOptions"
       [loading]="loading"
       [allowSelection]="true"
       [allowHideColumns]="true"
       [showEmptyTabs]="true"
+      [allEditing]="allEditing"
       [pageSize]="25"
       [search]="search"
       [rowClicked]="rowClicked"
       [share]="true"
       (selected)="onSelected($event)"
       (cleared)="onCleared()"
-      (clicked)="onClicked($event)">
+      (clicked)="onClicked($event)"
+      (rowStateChange)="onRowStateChange($event)">
     </app-table>
+  </section>
+
+  <section
+    class="Panel UtilityPanel"
+    *ngIf="!isFormVisible">
+    <div class="PanelHeading">
+      <div>
+        <h2>SharePoint utilities</h2>
+        <p>Exercise site search, effective list permissions, folder and file operations, and folder list items.</p>
+      </div>
+      <button
+        type="button"
+        class="SecondaryButton"
+        (click)="checkListReadPermission()">
+        Check list read permission
+      </button>
+    </div>
+    <div class="UtilitySection">
+      <h3>Search this site</h3>
+      <div class="UtilityControls">
+        <input
+          name="siteSearchQuery"
+          [(ngModel)]="siteSearchQuery"
+          placeholder="Search query" />
+        <button
+          type="button"
+          class="SecondaryButton"
+          (click)="searchSite()"
+          [disabled]="siteSearchLoading">
+          {{ siteSearchLoading ? 'Searching…' : 'Search' }}
+        </button>
+      </div>
+      <pre *ngIf="siteSearchResults !== undefined">{{ siteSearchResults | json }}</pre>
+    </div>
+    <div class="UtilitySection">
+      <h3>Files and folders</h3>
+      <div class="UtilityControls">
+        <label>
+          Server-relative folder
+          <input
+            name="folderPath"
+            [(ngModel)]="folderPath"
+            placeholder="/sites/site/Shared Documents/folder" />
+        </label>
+        <label>
+          Optional subfolder
+          <input
+            name="folderSubfolder"
+            [(ngModel)]="folderSubfolder" />
+        </label>
+        <label>
+          Ensure path from segment
+          <input
+            name="folderStart"
+            type="number"
+            min="0"
+            [(ngModel)]="folderStart" />
+        </label>
+        <button
+          type="button"
+          class="SecondaryButton"
+          (click)="loadFolderRoot()">
+          Get list root
+        </button>
+        <button
+          type="button"
+          class="SecondaryButton"
+          (click)="ensureFolderPath()"
+          [disabled]="folderLoading">
+          Ensure path
+        </button>
+        <button
+          type="button"
+          class="SecondaryButton"
+          (click)="loadFolderFiles()"
+          [disabled]="folderLoading">
+          Load files
+        </button>
+      </div>
+      <label class="UtilityText">
+        Common folder/file metadata (JSON)
+        <textarea
+          name="folderMetadata"
+          [(ngModel)]="folderMetadata"
+          rows="3"></textarea>
+      </label>
+      <label class="UtilityText">
+        Upload files with metadata
+        <input
+          type="file"
+          multiple
+          (change)="saveFolderFiles($any($event.target).files)" />
+      </label>
+      <div class="UtilityControls">
+        <label>
+          Move to server-relative path
+          <input
+            name="folderDestination"
+            [(ngModel)]="folderDestination" />
+        </label>
+        <button
+          type="button"
+          class="SecondaryButton"
+          (click)="moveFolder()"
+          [disabled]="folderLoading">
+          Move folder
+        </button>
+      </div>
+      <div class="UtilityControls">
+        <label>
+          New folder list item data (JSON)
+          <textarea
+            name="folderItemJson"
+            [(ngModel)]="folderItemJson"
+            rows="3"></textarea>
+        </label>
+        <label>
+          Optional new item file name
+          <input
+            name="folderItemName"
+            [(ngModel)]="folderItemName" />
+        </label>
+        <button
+          type="button"
+          class="SecondaryButton"
+          (click)="saveFolderItem()">
+          Save folder item
+        </button>
+      </div>
+      <p
+        class="Notice Error"
+        role="alert"
+        *ngIf="folderError">
+        {{ folderError }}
+      </p>
+      <p
+        class="Notice Success"
+        role="status"
+        *ngIf="folderStatus">
+        {{ folderStatus }}
+      </p>
+      <pre *ngIf="folderFiles.length">{{ folderFiles | json }}</pre>
+    </div>
   </section>
 
   <section
@@ -180,6 +344,12 @@
         <button
           type="button"
           class="SecondaryButton"
+          (click)="loadHistory()">
+          Load version history
+        </button>
+        <button
+          type="button"
+          class="SecondaryButton"
           (click)="closeDetails()">
           Close
         </button>
@@ -188,6 +358,160 @@
           class="PrimaryButton"
           (click)="editSelectedItem()">
           Edit item
+        </button>
+      </div>
+      <section
+        class="History"
+        *ngIf="history.length">
+        <h3>Version history</h3>
+        <pre>{{ history | json }}</pre>
+      </section>
+    </section>
+  </div>
+
+  <div
+    class="ModalOverlay"
+    *ngIf="apiModalVisible"
+    (click)="closeApiModal()">
+    <section
+      class="ApiModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="api-title"
+      (click)="$event.stopPropagation()">
+      <div class="PanelHeading">
+        <div>
+          <p class="Eyebrow">MSAL-authenticated request</p>
+          <h2 id="api-title">Call an API</h2>
+        </div>
+        <button
+          type="button"
+          class="IconButton"
+          aria-label="Close API dialog"
+          (click)="closeApiModal()">
+          ×
+        </button>
+      </div>
+      <p class="ApiHelp">
+        Upload the tenancy configuration to prefill the tenant and client ID, or enter credentials and the API details
+        manually. The library handles sign-in and sends the request; use an API and scope authorized for this app.
+      </p>
+      <label class="ConfigUpload">
+        Load JSON configuration
+        <input
+          type="file"
+          accept=".json,application/json"
+          (change)="loadApiConfiguration($any($event.target).files?.[0])" />
+      </label>
+      <p
+        class="ApiConfigMessage"
+        role="status"
+        *ngIf="apiConfigMessage">
+        {{ apiConfigMessage }}
+      </p>
+      <div class="ApiFields">
+        <label>
+          API configuration
+          <select
+            name="apiMode"
+            [(ngModel)]="apiMode">
+            <option value="direct">Direct URL</option>
+            <option value="mapped">Configured endpoint</option>
+          </select>
+        </label>
+        <label>
+          Tenant
+          <input
+            name="apiTenant"
+            [(ngModel)]="apiTenant"
+            autocomplete="off" />
+        </label>
+        <label>
+          Client ID
+          <input
+            name="apiClientId"
+            [(ngModel)]="apiClientId"
+            autocomplete="off" />
+        </label>
+        <label>
+          {{ apiMode === 'mapped' ? 'Token role' : 'Permission scope' }}
+          <input
+            name="apiScope"
+            [(ngModel)]="apiScope"
+            [placeholder]="apiMode === 'mapped' ? 'Items.Read' : 'api://resource/permission'" />
+        </label>
+        <label *ngIf="apiMode === 'direct'">
+          API URL (leave blank for sign-in only)
+          <input
+            name="apiUrl"
+            [(ngModel)]="apiUrl"
+            placeholder="https://api.example.com/resource" />
+        </label>
+        <label *ngIf="apiMode === 'mapped'">
+          Configured endpoint
+          <input
+            name="apiEndpoint"
+            [(ngModel)]="apiEndpoint"
+            placeholder="items/list" />
+        </label>
+        <label *ngIf="apiMode === 'mapped'">
+          Environment
+          <select
+            name="apiEnvironment"
+            [(ngModel)]="apiEnvironment">
+            <option *ngFor="let environment of apiEnvironments">{{ environment }}</option>
+          </select>
+        </label>
+        <label>
+          Method
+          <select
+            name="apiMethod"
+            [(ngModel)]="apiMethod">
+            <option *ngFor="let method of apiMethods">{{ method }}</option>
+          </select>
+        </label>
+        <label>
+          Response type
+          <select
+            name="apiDataType"
+            [(ngModel)]="apiDataType">
+            <option *ngFor="let dataType of apiDataTypes">{{ dataType }}</option>
+          </select>
+        </label>
+        <label class="ApiBody">
+          JSON request body
+          <textarea
+            name="apiBody"
+            [(ngModel)]="apiBody"
+            rows="5"
+            placeholder='{"example": true}'></textarea>
+        </label>
+      </div>
+      <p
+        class="Notice Error"
+        role="alert"
+        *ngIf="apiError">
+        {{ apiError }}
+      </p>
+      <div
+        class="ApiResult"
+        *ngIf="apiResult !== undefined">
+        <h3>Response</h3>
+        <pre>{{ apiResult | json }}</pre>
+      </div>
+      <div class="Actions">
+        <button
+          type="button"
+          class="SecondaryButton"
+          (click)="closeApiModal()">
+          Close
+        </button>
+        <button
+          type="button"
+          class="PrimaryButton"
+          (click)="callApi()"
+          [disabled]="apiLoading">
+          {{ apiLoading ? 'Calling…' : 'Sign in and call API' }}
         </button>
       </div>
     </section>
