@@ -871,7 +871,7 @@ export class SharepointChoiceUtils {
   }
 
   /**
-   * Retrieves every item in a list by following SharePoint result pages.
+   * Retrieves every item in a list by following SharePoint result pages, will automatically expand nested properties if requested in the select fields.
    *
    * @param listTitle SharePoint list title.
    * @param options Optional OData filtering, field selection, expansion, ordering, and page size.
@@ -895,6 +895,12 @@ export class SharepointChoiceUtils {
 
     let query = this.sp.web.lists.getByTitle(listTitle).items;
     if (filter) query = query.filter(filter);
+    // if options.select has a / in any field, it indicates a nested property and may require expand but dont duplicate existing expands
+    if (options.select?.some((field) => field.includes("/"))) {
+      const nestedFields = options.select.filter((field) => field.includes("/")).map((field) => field.split("/")[0]!);
+      const toExpand = nestedFields.filter((field) => !(options.expand ?? []).includes(field));
+      if (toExpand.length) query = query.expand(...toExpand);
+    }
     if (options.expand?.length) query = query.expand(...options.expand);
     if (options.select?.length) query = query.select(...options.select);
     if (options.orderBy) query = query.orderBy(options.orderBy.field, options.orderBy.ascending ?? true);

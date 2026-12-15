@@ -429,7 +429,11 @@ export interface SharepointChoiceColumn {
       }
     }
   */
-  cellRenderer?: (value: SharepointChoiceRowValue, row: SharepointChoiceRow, index: number) => string | Node; // string is sanitized HTML; Node allows HTMLElement w/ inner elements and listeners
+  /**
+   * Renders a cell. Return a string for simple text or basic HTML (strings are sanitized);
+   * return an HTMLElement/Node for richer content or DOM event listeners.
+   */
+  cellRenderer?: (value: SharepointChoiceRowValue, row: SharepointChoiceRow, index: number) => string | Node;
   /*
     return `
       ${
