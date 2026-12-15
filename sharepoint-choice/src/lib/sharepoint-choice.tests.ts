@@ -7,6 +7,7 @@ import {
   type Type,
 } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { Workbook } from "devextreme-exceljs-fork";
 import JSZip from "@turbowarp/jszip";
 import { PermissionKind } from "@pnp/sp/security";
@@ -104,6 +105,7 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
 type SharepointChoiceComponentTestSubject = Omit<SharepointChoiceComponentType, never> & {
   errorHandler: ErrorHandler;
   onUpTextSearch(searchText: string): Promise<void>;
+  onUpUser(pressedKey: string | undefined): void;
   onUpUserSearch(searchText: string): Promise<void>;
   changed(): void;
   appendFile(
@@ -449,9 +451,23 @@ describe("zoneless OnPush rendering", () => {
 
     expect(firstRow).toMatchObject({ First: "New 1", Second: "New 2" });
     expect(secondRow).toMatchObject({ First: "New 3", Second: "New 4" });
+    expect(firstRow._editState).toMatchObject({
+      touched: true,
+      fields: {
+        First: { dirty: true, touched: true, valid: true },
+        Second: { dirty: true, touched: true, valid: true },
+      },
+    });
+    expect(secondRow._editState).toMatchObject({
+      touched: true,
+      fields: {
+        First: { dirty: true, touched: true, valid: true },
+        Second: { dirty: true, touched: true, valid: true },
+      },
+    });
   });
 
-  it("marks unsupported pasted cells touched and invalid while continuing to paste simple cells", async () => {
+  it("pastes the matching part of multi-choice values and flags unmatched values", async () => {
     const fixture = await createFixture(SharepointChoiceTableCtor);
     const table = fixture.componentInstance;
     const row: SharepointChoiceRow = {
@@ -471,7 +487,7 @@ describe("zoneless OnPush rendering", () => {
     const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
-      value: { getData: (type: string) => (type === "text/plain" ? "B\tUpdated" : "") },
+      value: { getData: (type: string) => (type === "text/plain" ? "B; Unknown\tUpdated" : "") },
     });
 
     cell.dispatchEvent(event);
@@ -479,13 +495,111 @@ describe("zoneless OnPush rendering", () => {
     fixture.detectChanges();
 
     expect(row["Title"]).toBe("Updated");
+    expect(row["Tags"]).toMatchObject({ results: ["B"] });
     expect(row._editState).toMatchObject({
       dirty: true,
       invalid: true,
-      fields: { Tags: { dirty: true, touched: true, invalid: true, errors: { paste: true } } },
+      touched: true,
+      fields: {
+        Tags: { dirty: true, touched: true, invalid: true, errors: { paste: true } },
+        Title: { dirty: true, touched: true, valid: true },
+      },
     });
     expect(cell.classList.contains("paste-invalid")).toBe(true);
     expect(fixture.nativeElement.querySelector("tbody tr[role='row']")?.classList.contains("invalid")).toBe(true);
+
+    const multiChoiceSearch = cell.querySelector("app-choice input[aria-label='Search Tags']") as HTMLInputElement;
+    multiChoiceSearch.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row._editState).toMatchObject({
+      valid: true,
+      fields: { Tags: { touched: true, valid: true, invalid: false } },
+    });
+    expect(cell.classList.contains("paste-invalid")).toBe(false);
+  });
+
+  it("pastes unresolved person text into its search field and retries search on click", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = { ContactId: null, Title: "Original" };
+    table.allEditing = true;
+    table.allData = { Records: [row] };
+    table.allCols = [
+      { field: "Contact", spec: { TypeAsString: "User" } },
+      { field: "Title", spec: { TypeAsString: "Text" } },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? "Ada Lovelace\tUpdated" : "") },
+    });
+
+    cell.dispatchEvent(event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const personSearch = cell.querySelector<HTMLInputElement>("app-choice input[role='combobox']");
+    expect(personSearch?.value).toBe("Ada Lovelace");
+    expect(row["Title"]).toBe("Updated");
+    expect(row._editState).toMatchObject({
+      fields: {
+        Contact: { dirty: true, touched: true, invalid: true, errors: { paste: true } },
+        Title: { dirty: true, touched: true, valid: true },
+      },
+    });
+
+    const choiceDebug = fixture.debugElement.query(By.directive(SharepointChoiceComponentCtor));
+    const choice = componentForTests(choiceDebug.componentInstance);
+    const search = vi.spyOn(choice, "onUpUser").mockImplementation(() => {});
+    personSearch?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(search).toHaveBeenCalledWith(undefined);
+    expect(row._editState).toMatchObject({
+      fields: { Contact: { touched: true, valid: true, invalid: false } },
+    });
+    expect(cell.classList.contains("paste-invalid")).toBe(false);
+  });
+
+  it("keeps a fill-in choice value while flagging a value outside the available options", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = { Status: "Open", Title: "Original" };
+    table.allEditing = true;
+    table.allData = { Records: [row] };
+    table.allCols = [
+      { field: "Status", spec: { TypeAsString: "Choice", Choices: ["Open", "Closed"], FillInChoice: "Other" } },
+      { field: "Title", spec: { TypeAsString: "Text" } },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? "Pending\tUpdated" : "") },
+    });
+
+    cell.dispatchEvent(event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row).toMatchObject({ Status: "Pending", Title: "Updated" });
+    expect(row._editState).toMatchObject({
+      fields: {
+        Status: { dirty: true, touched: true, invalid: true, errors: { paste: true } },
+        Title: { dirty: true, touched: true, valid: true },
+      },
+    });
+    expect(cell.classList.contains("paste-invalid")).toBe(true);
   });
 
   it("marks a currency cell paste-invalid when pasted text cannot be parsed as a number", async () => {
@@ -518,6 +632,17 @@ describe("zoneless OnPush rendering", () => {
     expect(cell.classList.contains("paste-invalid")).toBe(true);
 
     const input = cell.querySelector("app-choice input") as HTMLInputElement;
+    input.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row._editState).toMatchObject({
+      valid: true,
+      invalid: false,
+      fields: { Amount: { touched: true, valid: true, invalid: false } },
+    });
+    expect(cell.classList.contains("paste-invalid")).toBe(false);
+
     input.value = "20";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -526,6 +651,35 @@ describe("zoneless OnPush rendering", () => {
 
     expect(row["Amount"]).toBe(20);
     expect(cell.classList.contains("paste-invalid")).toBe(false);
+  });
+
+  it("flags a pasted number outside its configured range even when the field clamps it", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = { Amount: 15 };
+    table.allEditing = true;
+    table.allData = { Records: [row] };
+    table.allCols = [{ field: "Amount", spec: { TypeAsString: "Number", Min: 10, Max: 20 } }];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? "5\t" : "") },
+    });
+
+    cell.dispatchEvent(event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row["Amount"]).toBe(10);
+    expect(row._editState).toMatchObject({
+      invalid: true,
+      fields: { Amount: { dirty: true, touched: true, invalid: true, errors: { paste: true } } },
+    });
+    expect(cell.classList.contains("paste-invalid")).toBe(true);
   });
 
   it("renders async choice suggestions after markForCheck without an extra detectChanges call", async () => {

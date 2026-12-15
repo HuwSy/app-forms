@@ -516,6 +516,17 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.emitEditState();
   }
 
+  @HostListener("click", ["$event"])
+  private onFieldClick(event: MouseEvent): void {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const control = target.closest("input, select, textarea, [contenteditable='true']");
+    if (!control || !this.elRef.nativeElement.contains(control)) return;
+
+    this.editTouched = true;
+    this.emitEditState();
+  }
+
   private resetEditState(): void {
     this.editDirty = false;
     this.editTouched = false;
@@ -1100,6 +1111,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   // on multi select, not using ctrl key
   private changedM(event: Event): void {
     event.stopPropagation();
+    this.editTouched = true;
     const selectedOption = event.target as HTMLOptionElement;
 
     let scrollTop = 0;
