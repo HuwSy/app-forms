@@ -671,7 +671,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   private _refreshCycle: number = 0;
   private _rowRefreshCycle: number = 0;
   private _rowRefreshKeys = new WeakMap<SharepointChoiceRow, number>();
-  private _pasteInvalidFields = new WeakMap<SharepointChoiceRow, Map<string, SharepointChoiceFieldState>>();
+  private _pasteFieldStates = new WeakMap<SharepointChoiceRow, Map<string, SharepointChoiceFieldState>>();
   private _latestFieldStates = new WeakMap<SharepointChoiceRow, Map<string, SharepointChoiceFieldState>>();
   private _handlingPaste = false;
   private _debounceFilterSort?: ReturnType<typeof setTimeout>;
@@ -1610,77 +1610,148 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
         const targetColumn = visibleColumns[startColumn + columnOffset]!;
         if (!targetColumn.field || !targetColumn.spec) continue;
 
-        const choice = cells[startColumn + columnOffset]?.querySelector("app-choice");
+        const targetRow = visibleRows[startRow + rowOffset]!;
+        const targetCell = Array.from(cells).find((candidate) => candidate.dataset["columnField"] === targetColumn.field);
+        const choice = targetCell?.querySelector("app-choice");
         const control = choice?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
           "input:not([type='hidden']):not([name$='_Search']):not([name$='_Validator']), select, textarea",
         );
+        const value = pastedRow[columnOffset]!;
+        const fieldType = targetColumn.spec.TypeAsString;
+        if (fieldType === "MultiChoice") {
+          if (control?.disabled || (control && "readOnly" in control && control.readOnly)) continue;
+          this.markPasteTouched(targetColumn, targetRow);
+          const availableValues = targetColumn.spec.Choices ?? [];
+          const trimmedValue = value.trim();
+          const requestedValues = !trimmedValue
+            ? []
+            : availableValues.includes(trimmedValue)
+              ? [trimmedValue]
+              : trimmedValue.split(/[;,]/).map((part) => part.trim()).filter(Boolean);
+          const selectedValues = [...new Set(requestedValues.filter((item) => availableValues.includes(item)))];
+          const hasUnknownValues = requestedValues.some((item) => !availableValues.includes(item));
+          this.setFieldValue(targetRow, targetColumn.field, {
+            __metadata: { type: "Collection(Edm.String)" },
+            results: selectedValues,
+          });
+          if (control?.tagName === "SELECT") {
+            const multiSelect = control as HTMLSelectElement;
+            for (const option of Array.from(multiSelect.options)) option.selected = selectedValues.includes(option.value);
+            this.dispatchPasteInput(multiSelect);
+            this.setFieldValue(targetRow, targetColumn.field, {
+              __metadata: { type: "Collection(Edm.String)" },
+              results: selectedValues,
+            });
+          } else if (!control) {
+            this.markPasteInvalid(targetColumn, targetRow);
+          }
+          if (hasUnknownValues) this.markPasteInvalid(targetColumn, targetRow);
+          continue;
+        }
+        if (fieldType === "Choice") {
+          if (control?.disabled || (control && "readOnly" in control && control.readOnly)) continue;
+          this.markPasteTouched(targetColumn, targetRow);
+          const isAvailable = targetColumn.spec.Choices?.includes(value) ?? false;
+          if (!isAvailable && !targetColumn.spec.FillInChoice) {
+            this.markPasteInvalid(targetColumn, targetRow);
+            continue;
+          }
+
+          this.setFieldValue(targetRow, targetColumn.field, value);
+          const select = choice?.querySelector<HTMLSelectElement>("select:not([multiple])");
+          const radio = Array.from(choice?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []).find(
+            (candidate) => candidate.value === value,
+          );
+          const fillIn = choice?.querySelector<HTMLInputElement>("input[name$='_Other']");
+          if (isAvailable && select) {
+            select.value = value;
+            this.dispatchPasteInput(select);
+          } else if (isAvailable && radio) {
+            radio.checked = true;
+            this.dispatchPasteInput(radio);
+          } else if (fillIn) {
+            fillIn.value = value;
+            this.dispatchPasteInput(fillIn);
+          }
+          this.setFieldValue(targetRow, targetColumn.field, value);
+          if (!isAvailable) this.markPasteInvalid(targetColumn, targetRow);
+          continue;
+        }
         if (!control) {
-          this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+          this.markPasteInvalid(targetColumn, targetRow);
           continue;
         }
         if (control.disabled || ("readOnly" in control && control.readOnly)) continue;
-        if (!this.supportsSimplePaste(targetColumn)) {
-          this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+        this.markPasteTouched(targetColumn, targetRow);
+
+        if (fieldType === "User" || fieldType === "UserMulti") {
+          control.value = value;
+          this.dispatchPasteInput(control);
+          this.markPasteInvalid(targetColumn, targetRow);
           continue;
         }
 
-        const value = pastedRow[columnOffset]!;
+        if (!this.supportsSimplePaste(targetColumn)) {
+          this.markPasteInvalid(targetColumn, targetRow);
+          continue;
+        }
+
         if (control instanceof HTMLInputElement && control.type === "checkbox") {
           const normalized = value.trim().toLowerCase();
           if (!["true", "1", "yes", "false", "0", "no"].includes(normalized)) {
-            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+            this.markPasteInvalid(targetColumn, targetRow);
             continue;
           }
           control.checked = ["true", "1", "yes"].includes(normalized);
-          control.dispatchEvent(new Event("change", { bubbles: true }));
+          this.dispatchPasteInput(control);
         } else if (control instanceof HTMLInputElement && control.type === "radio") {
           const matchingRadio = Array.from(choice?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []).find(
             (radio) => radio.value === value,
           );
           if (!matchingRadio || matchingRadio.disabled) {
-            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+            this.markPasteInvalid(targetColumn, targetRow);
             continue;
           }
           matchingRadio.checked = true;
-          matchingRadio.dispatchEvent(new Event("change", { bubbles: true }));
-        } else if (control instanceof HTMLSelectElement) {
-          if (control.multiple || !Array.from(control.options).some((option) => option.value === value)) {
-            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
+          this.dispatchPasteInput(matchingRadio);
+        } else if (control.tagName === "SELECT") {
+          const select = control as HTMLSelectElement;
+          if (!Array.from(select.options).some((option) => option.value === value)) {
+            const fillIn = targetColumn.spec.FillInChoice
+              ? choice?.querySelector<HTMLInputElement>("input[name$='_Other']")
+              : null;
+            if (fillIn) {
+              fillIn.value = value;
+              this.dispatchPasteInput(fillIn);
+            }
+            this.markPasteInvalid(targetColumn, targetRow);
             continue;
+          } else {
+            select.value = value;
+            this.dispatchPasteInput(select);
           }
-          control.value = value;
-          control.dispatchEvent(new Event("change", { bubbles: true }));
         } else {
-          const previousValue = control.value;
           control.value = value;
-          if (control.value !== value) {
-            control.value = previousValue;
-            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
-            continue;
-          }
-          const invalidPastedValue =
-            control.validity.badInput || control.validity.patternMismatch || control.validity.typeMismatch;
-          this._handlingPaste = true;
-          try {
-            control.dispatchEvent(new Event("input", { bubbles: true }));
-            control.dispatchEvent(new Event("change", { bubbles: true }));
-          } finally {
-            this._handlingPaste = false;
-          }
-          const numericField = ["Number", "Currency", "Integer"].includes(targetColumn.spec.TypeAsString ?? "");
+          const invalidValue = control.value !== value;
+          this.dispatchPasteInput(control);
           const invalidNumericPaste =
-            numericField &&
+            ["Number", "Currency", "Integer"].includes(fieldType ?? "") &&
             value.trim() !== "" &&
-            typeof this.fieldValue(visibleRows[startRow + rowOffset]!, targetColumn.field) !== "number";
-          if (
-            invalidPastedValue ||
-            invalidNumericPaste ||
+            typeof this.fieldValue(targetRow, targetColumn.field) !== "number";
+          const numericValue = Number(value.replace(/[,\s\u00a0\u202f]/g, ""));
+          const invalidNumericRange =
+            Number.isFinite(numericValue) &&
+            ((targetColumn.spec.Min != null && numericValue < targetColumn.spec.Min) ||
+              (targetColumn.spec.Max != null && numericValue > targetColumn.spec.Max));
+          const invalidControlValue =
+            invalidValue ||
             control.validity.badInput ||
             control.validity.patternMismatch ||
-            control.validity.typeMismatch
-          ) {
-            this.markPasteInvalid(targetColumn, visibleRows[startRow + rowOffset]!);
-          }
+            control.validity.typeMismatch ||
+            control.validity.rangeOverflow ||
+            control.validity.rangeUnderflow ||
+            control.validity.stepMismatch;
+          if (invalidControlValue || invalidNumericPaste || invalidNumericRange) this.markPasteInvalid(targetColumn, targetRow);
         }
       }
     }
@@ -1705,28 +1776,49 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     }
   }
 
-  private markPasteInvalid(col: SharepointChoiceColumn, row: SharepointChoiceRow): void {
+  private markPasteTouched(col: SharepointChoiceColumn, row: SharepointChoiceRow, invalid = false): void {
     if (!col.field) return;
 
-    const previousState = row._editState?.fields[col.field];
+    const previousState =
+      this._pasteFieldStates.get(row)?.get(col.field) ??
+      this._latestFieldStates.get(row)?.get(col.field) ??
+      row._editState?.fields[col.field];
+    const errors = { ...previousState?.errors };
+    if (invalid) errors["paste"] = true;
+    const isInvalid = !!previousState?.invalid || invalid || Object.keys(errors).length > 0;
     const state: SharepointChoiceFieldState = {
+      ...previousState,
       dirty: true,
       pristine: false,
       touched: true,
       untouched: false,
-      valid: false,
-      invalid: true,
-      pending: false,
+      valid: !isInvalid && !previousState?.pending,
+      invalid: isInvalid,
+      pending: previousState?.pending ?? false,
       disabled: previousState?.disabled ?? false,
-      errors: { ...previousState?.errors, paste: true },
+      errors,
     };
-    let invalidFields = this._pasteInvalidFields.get(row);
-    if (!invalidFields) {
-      invalidFields = new Map();
-      this._pasteInvalidFields.set(row, invalidFields);
+    let fieldStates = this._pasteFieldStates.get(row);
+    if (!fieldStates) {
+      fieldStates = new Map();
+      this._pasteFieldStates.set(row, fieldStates);
     }
-    invalidFields.set(col.field, state);
+    fieldStates.set(col.field, state);
     this.updateRowEditState(col, row, state);
+  }
+
+  private markPasteInvalid(col: SharepointChoiceColumn, row: SharepointChoiceRow): void {
+    this.markPasteTouched(col, row, true);
+  }
+
+  private dispatchPasteInput(control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): void {
+    this._handlingPaste = true;
+    try {
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    } finally {
+      this._handlingPaste = false;
+    }
   }
 
   private clearPasteInvalid(
@@ -1734,8 +1826,8 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     field: string,
     fieldState?: SharepointChoiceFieldState,
   ): void {
-    const invalidFields = this._pasteInvalidFields.get(row);
-    const invalidState = invalidFields?.get(field);
+    const fieldStates = this._pasteFieldStates.get(row);
+    const invalidState = fieldStates?.get(field);
     if (!invalidState) return;
 
     this.forgetPasteInvalid(row, field);
@@ -1757,9 +1849,20 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   }
 
   private forgetPasteInvalid(row: SharepointChoiceRow, field: string): void {
-    const invalidFields = this._pasteInvalidFields.get(row);
-    invalidFields?.delete(field);
-    if (invalidFields?.size === 0) this._pasteInvalidFields.delete(row);
+    const fieldStates = this._pasteFieldStates.get(row);
+    fieldStates?.delete(field);
+    if (fieldStates?.size === 0) this._pasteFieldStates.delete(row);
+  }
+
+  private setFieldValue(row: SharepointChoiceRow, field: string, value: unknown): void {
+    const fieldParts = this.fieldPart(field);
+    let parent: Record<string, unknown> = row;
+    for (let index = 0; index < fieldParts.length - 1; index++) {
+      const next = parent[fieldParts[index]!];
+      if (!isRecord(next)) return;
+      parent = next;
+    }
+    parent[fieldParts.at(-1)!] = value;
   }
 
   private parsePastedCells(text: string): string[][] {
@@ -1816,7 +1919,8 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
       this._latestFieldStates.set(row, fieldStates);
     }
     fieldStates.set(col.field, event.state);
-    this.updateRowEditState(col, row, event.state);
+    if (!this._handlingPaste && event.state.touched) this.clearPasteInvalid(row, col.field, event.state);
+    else this.updateRowEditState(col, row, event.state);
   }
 
   private handleCellEdit(field: string | undefined, row: SharepointChoiceRow): void {
@@ -1837,7 +1941,23 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     const fields = Object.fromEntries(
       Object.entries(row._editState?.fields ?? {}).filter(([fieldName]) => expectedFieldSet.has(fieldName)),
     );
-    fields[field] = this._pasteInvalidFields.get(row)?.get(field) ?? fieldState;
+    const pastedState = this._pasteFieldStates.get(row)?.get(field);
+    if (pastedState) {
+      const errors = { ...fieldState.errors, ...(pastedState.errors["paste"] ? { paste: true } : {}) };
+      const invalid = Object.keys(errors).length > 0;
+      fields[field] = {
+        ...fieldState,
+        dirty: true,
+        pristine: false,
+        touched: true,
+        untouched: false,
+        valid: !invalid && !fieldState.pending,
+        invalid,
+        errors,
+      };
+    } else {
+      fields[field] = fieldState;
+    }
     const states = Object.values(fields);
     const complete = expectedFields.every((expectedField) => expectedField in fields);
     const errors: Record<string, boolean> = {};
