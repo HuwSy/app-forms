@@ -15,9 +15,14 @@ Additionally this has
 The library is aimed at SharePoint-hosted Angular experiences, including:
 
 - dynamic field rendering from SharePoint list metadata
+- rich text note fields with a full formatting toolbar and image paste support (paste a screenshot straight into the editor; images are embedded up to 25 MB each)
 - editable, cached data tables for large datasets
 - PnP-powered helpers for list data, files, folders, search, and MSAL-backed API calls
 - attachment handling with extraction, metadata, and archive workflows
+- automatic extraction of ZIP archives, Outlook MSG emails, and EML messages dropped or uploaded into an attachment field, appending each contained file to the collection
+- drag and drop directly from SharePoint (Teams library file links), Outlook message lists and attachments, plus Office add-in import of the open document and selected mail items
+- geolocation fields that render latitude/longitude inputs and open a Bing Maps view of the coordinates
+- Office integration: the component detects an Office add-in host (iframe embed, `_host_Info`, or `spc_addin=1`) and loads Office.js automatically, so the same app can run on a SharePoint page through the SPFx wrapper or inside Office clients as an add-in
 
 ## Packages In This Repo
 
@@ -42,14 +47,16 @@ sharepoint-choice/src/public-api.ts
 
 The sample app demonstrates how to:
 
-- load list items and permissions from the current SharePoint site with `SharepointChoiceUtils`
-- search, sort, select, and export list rows with `SharepointChoiceTable`
+- load list items (with expanded Author/Editor people lookups) and permissions from the current SharePoint site with `SharepointChoiceUtils.listItems`
+- search, sort, select, and export list rows with `SharepointChoiceTable`, including grouped columns (ID with Title, Created/Modified/Status together), a custom coloured-dot `cellRenderer`, and Excel export configured with a per-tab sheet name, title rows, and auto column widths
 - switch the table into all-row inline editing and save valid dirty rows back to SharePoint
 - open a consumer-defined details modal from a table cell callback
-- load SharePoint version history for the selected item
+- load SharePoint version history for the selected item and feed it to `app-choice`'s `versions` input so changed values are highlighted per version with date and editor
 - search the site, check list permissions, and exercise folder, file, and folder-item helpers
-- generate an editable form from the selected list's field metadata with `SharepointChoiceComponent`
-- render every field type supported by the library, including attachments, and call an MSAL-authenticated API
+- generate an editable form from the selected list's field metadata with `SharepointChoiceComponent`, using async live SharePoint title suggestions with pattern validation, `[select]` options on choice fields, and ZIP/MSG/EML extraction on attachments
+- open a self-contained **Field type demo** modal that renders one of every supported field type against fixed metadata — rich text with image paste guidance, geolocation with a Bing Maps link, working attachments with drag and drop, choice filtering, and an `[override]` example — without submitting anywhere
+- mutate a shared form in place and propagate the change to sibling controls through `SharepointChoiceRefresh.refreshForm`/`refreshSpec` (see the demo form's stamp/reset buttons)
+- call an MSAL-authenticated API directly or through the library's configured-endpoint mapping
 
 The sample component selector is:
 
@@ -300,9 +307,11 @@ Notes:
 
 - `Lookup` includes built-in SharePoint list search against `LookupList` and `LookupField`, and keeps a display label visible for loaded or disabled values
 - `Currency` uses locale-aware display and parsing based on the field LCID, with shared locale and currency-region maps exported from `sharepoint-choice.models.ts`
-- `Geolocation` renders latitude and longitude inputs and shows a map link when both coordinates are present
+- `Geolocation` renders latitude and longitude inputs and shows a map link when both coordinates are present; the link opens the coordinates in Bing Maps (`https://www.bing.com/maps/sharing?cp=...`)
 - `LookupMulti` renders SharePoint multi-lookup selection with search, labels, and removal controls
-- rich text note fields are supported through `@bobbyquantum/ngx-editor` when the field metadata indicates rich text
+- rich text note fields are supported through `@bobbyquantum/ngx-editor` when the field metadata indicates rich text (`RichText: true`). The editor includes headings, bold/italic/underline/strike, lists, colours, code blocks, links, images, and alignment. Pasting a raster image (screenshot, copied picture) inserts it into the document as a data URL; each pasted image must be 25 MB or smaller
+- attachment fields accept drag and drop of local files, Outlook message rows and attachments (retrieved through Microsoft Graph), and Teams SharePoint library file references. With `extract` enabled, ZIP, MSG, and EML uploads are recursively unpacked (up to eight levels deep) and each contained file is appended with its date metadata
+- the component detects Office add-in hosts and loads Office.js on demand, enabling import of the open Office document or selected Outlook mail items into attachment fields; native alerts/confirms are replaced with in-component messages when running inside an add-in
 
 ### Locale and country coverage for currency
 
@@ -320,18 +329,19 @@ If an LCID or region is not in the built-in map, the component falls back to `en
 
 ### Inputs
 
-| Input      | Type                                           | Description                                    |
-| ---------- | ---------------------------------------------- | ---------------------------------------------- |
-| `form`     | `SharepointChoiceForm`                         | Backing object for the field values.           |
-| `spec`     | `SharepointChoiceList \| undefined`            | List field metadata keyed by internal name.    |
-| `override` | `string \| SharepointChoiceField \| undefined` | Metadata override; strings are parsed as JSON. |
-| `disabled` | `boolean`                                      | Disables the control.                          |
-| `versions` | `SharepointChoiceForm[] \| undefined`          | Version history for display helpers.           |
-| `prefix`   | `string`                                       | Prefix added to generated form control names.  |
-| `field`    | `string`                                       | Internal field name to bind.                   |
-| `text`     | `SharepointChoiceTextOptions`                  | Text and note field configuration.             |
-| `select`   | `SharepointChoiceSelectOptions`                | Choice field configuration.                    |
-| `file`     | `SharepointChoiceFileOptions`                  | Attachment and document field configuration.   |
+| Input        | Type                                             | Description                                                                                                                                                                                                                                            |
+| ------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `form`       | `SharepointChoiceForm`                           | Backing object for the field values.                                                                                                                                                                                                                   |
+| `spec`       | `SharepointChoiceList \| undefined`              | List field metadata keyed by internal name.                                                                                                                                                                                                            |
+| `override`   | `string \| SharepointChoiceField \| undefined`   | Metadata override applied before the matching `spec` entry; strings are parsed as JSON. Use it to change a field's behaviour per instance without editing the list schema, e.g. relax `Required`, change `Choices`, add a validation `Description`, or raise `MaxLength` for one form only. The sample demonstrates this on its demo form's Title control. |
+| `disabled`   | `boolean`                                        | Disables the control.                                                                                                                                                                                                                                  |
+| `versions`   | `SharepointChoiceForm[] \| undefined`            | Version history (e.g. from `SharepointChoiceUtils.version()`); when more than one version is supplied, each non-Note field renders a collapsible per-field history list showing the current value in bold and highlighting only the versions whose value changed, with date and editor for each change. The sample wires this into its item details modal. |
+| `refreshKey` | `unknown`                                        | External refresh token; changing it resets interaction state and reinitializes the field.                                                                                                                                                              |
+| `prefix`     | `string`                                         | Prefix added to generated form control names.                                                                                                                                                                                                          |
+| `field`      | `string`                                         | Internal field name to bind.                                                                                                                                                                                                                           |
+| `text`       | `SharepointChoiceTextOptions`                    | Text and note field configuration, including a `pattern` regex applied to the input for client-side validation (the sample requires 2–60 characters on Title).                                                                                         |
+| `select`     | `SharepointChoiceSelectOptions`                  | Choice field configuration.                                                                                                                                                                                                                            |
+| `file`       | `SharepointChoiceFileOptions`                    | Attachment and document field configuration.                                                                                                                                                                                                           |
 
 `tooltip` is internal component state, not a public input.
 
@@ -435,10 +445,15 @@ validity, disabled, pending, and validation-error state.
 ### Behavior summary
 
 - initializes SharePoint-shaped values for fields such as `MultiChoice`, `UserMulti`, `URL`, and `Attachments`
-- supports autocomplete on text and people fields
-- supports drag and drop from local files, Teams library links, and Outlook add-in flows
-- supports file extraction for ZIP, EML, and MSG uploads
-- emits refresh notifications through `SharepointChoiceRefresh` so sibling instances using the same backing references can update under `OnPush` change detection
+- supports autocomplete on text and people fields, with async callbacks that may return promises; text inputs honour the optional `pattern` regex for validation
+- rich text note fields render a formatting toolbar and accept pasted images (each up to 25 MB), embedding them as data URLs in the field value
+- supports drag and drop of local files, Outlook message lists and attachments (fetched via Microsoft Graph), and Teams SharePoint library file references straight into attachment fields
+- supports automatic extraction of ZIP, EML, and MSG uploads, appending contained files with date metadata up to a bounded recursion depth
+- geolocation fields link their coordinates out to Bing Maps when both latitude and longitude are present
+- detects Office add-in hosts and loads Office.js on demand so the same app runs as an add-in inside Office clients; the open document and selected mail items can be imported into attachment fields, and native dialogs are replaced with in-component alerts
+- `override` changes field metadata for a single instance (required flags, choices, patterns, lengths) without touching the list schema
+- `versions` renders per-field change history under each non-Note control, highlighting versions whose value differs from the one before
+- emits refresh notifications through `SharepointChoiceRefresh` so sibling instances using the same backing references can update under `OnPush` change detection; inject the service and call `refreshForm(form)` or `refreshSpec(spec)` after mutating shared objects in place
 
 ## `SharepointChoiceTable`
 
@@ -457,6 +472,10 @@ validity, disabled, pending, and validation-error state.
 - custom cell renderers
 - Excel export
 - memoized row, column, page, and renderer caching
+
+### Custom cell renderers
+
+`cellRenderer` may return a string for simple text or basic HTML; string output is sanitized. For richer content, nested elements, or DOM event listeners, return an `HTMLElement` (or another `Node`) instead.
 
 ### Selection
 
@@ -489,6 +508,22 @@ Sorting is configured independently for each tab, and multiple sort columns can 
 | `hyperlinkTarget`  | `string`                                           | Link target for hyperlink rows.                           |
 | `export`           | `SharepointChoiceExportOptions \| undefined`       | Export configuration.                                     |
 | `share`            | `boolean`                                          | Show the copy-view-link action.                           |
+
+### Excel export
+
+The `export` input accepts a `SharepointChoiceExportOptions` object. All string options may be static values or functions of the export context (tab, filtered/selected/source rows, visible columns):
+
+```ts
+{
+  fileName: (context) => `${context.tab}-export.xlsx`, // download file name
+  sheetName: (context) => context.tab.slice(0, 31),    // worksheet tab name (Excel caps at 31 chars)
+  title: (context) => [`${context.tab}`, `Exported ${new Date().toLocaleString()}`], // bold rows inserted above the header
+  sourceRows: "selected-or-filtered",                  // or "filtered" | "selected" | a context function
+  columns: undefined,                                  // omit to export visible columns; supply SharepointChoiceExportColumn[] or a function
+  rows: undefined,                                     // omit to map source rows through the columns; supply records or a function
+  autoWidth: true,                                     // size columns to their longest cell
+}
+```
 
 ### Outputs
 
