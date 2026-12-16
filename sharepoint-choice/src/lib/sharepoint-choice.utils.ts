@@ -802,10 +802,12 @@ export class SharepointChoiceUtils {
       // return multifields to results, old behaviour for old people fields and to prevent json paring clashing
       const fieldValue = itemData[fieldName];
       if (Array.isArray(fieldValue) && fieldValue.length > 0) {
+        const results = fieldValue.filter((value) => value && !String(value).includes("\n"));
+        const sampleValue = results[0] ?? fieldValue[0];
         itemData[fieldName] = {
-          results: fieldValue.filter((value) => value && !String(value).includes("\n")),
+          results,
           __metadata: {
-            type: typeof fieldValue[0] == "number" ? "Collection(Edm.Int32)" : "Collection(Edm.String)",
+            type: typeof sampleValue == "number" ? "Collection(Edm.Int32)" : "Collection(Edm.String)",
           },
         };
         continue;
@@ -1426,7 +1428,7 @@ export class SharepointChoiceUtils {
     const originalData = unchangedData ?? {};
 
     // mutate the save object directly
-    delete saveData["$$hashKey"];
+    this.removeAngularHashKeys(saveData);
     delete saveData["Id"];
     delete saveData["ID"];
     delete saveData["Attachments"];
@@ -1434,17 +1436,23 @@ export class SharepointChoiceUtils {
     for (const fieldName of Object.keys(saveData)) {
       if (saveData[fieldName] === "") saveData[fieldName] = null;
 
-      // keep fields becoming blank
-      if (saveData[fieldName] === null && originalData[fieldName] !== null) continue;
-
-      // remove and unedited, including internal fields
+      // Remove unchanged fields only when the original snapshot contains that field.
       if (
-        originalData[fieldName] !== undefined &&
-        JSON.stringify(originalData[fieldName]) == JSON.stringify(saveData[fieldName])
+        unchangedData &&
+        Object.prototype.hasOwnProperty.call(originalData, fieldName) &&
+        this.sameSharePointFieldValue(originalData[fieldName], saveData[fieldName])
       ) {
         delete saveData[fieldName];
         continue;
       }
+
+      if (saveData[fieldName] === undefined) {
+        delete saveData[fieldName];
+        continue;
+      }
+
+      // Keep fields becoming blank when the original value was populated.
+      if (saveData[fieldName] === null) continue;
 
       const fieldValue = saveData[fieldName];
       if (fieldValue === null || fieldValue === undefined) continue;
@@ -1454,7 +1462,8 @@ export class SharepointChoiceUtils {
         saveData[fieldName] = fieldValue.toJSON();
         if (saveData[fieldName] == "Invalid Date") saveData[fieldName] = null;
 
-        if (saveData[fieldName] == null && !originalData[fieldName]) delete saveData[fieldName];
+        if (saveData[fieldName] == null && this.originalFieldWasBlank(unchangedData, fieldName))
+          delete saveData[fieldName];
         continue;
       }
 
@@ -1473,7 +1482,8 @@ export class SharepointChoiceUtils {
         if (!fieldValue["Description"]) fieldValue["Description"] = fieldValue["Url"];
         if (!fieldValue["Url"]) saveData[fieldName] = null;
 
-        if (saveData[fieldName] == null && !originalData[fieldName]) delete saveData[fieldName];
+        if (saveData[fieldName] == null && this.originalFieldWasBlank(unchangedData, fieldName))
+          delete saveData[fieldName];
         continue;
       }
 
@@ -1493,13 +1503,14 @@ export class SharepointChoiceUtils {
         if (latitude === null || longitude === null) saveData[fieldName] = null;
         else saveData[fieldName] = { Latitude: latitude, Longitude: longitude };
 
-        if (saveData[fieldName] == null && !originalData[fieldName]) delete saveData[fieldName];
+        if (saveData[fieldName] == null && this.originalFieldWasBlank(unchangedData, fieldName))
+          delete saveData[fieldName];
         continue;
       }
 
       // convert back to direct array and ensure no nulls selected, should never occur but does on some browsers? and deduplicate data
-      if (Object.prototype.hasOwnProperty.call(fieldValue, "results")) {
-        const results = Array.isArray(fieldValue["results"]) ? fieldValue["results"] : [];
+      if (this.isSharePointCollection(fieldValue)) {
+        const results = fieldValue["results"];
         const selectedValues = results.filter(
           (selectedValue): selectedValue is string | number =>
             !!selectedValue && (typeof selectedValue === "string" || typeof selectedValue === "number"),
@@ -1507,7 +1518,8 @@ export class SharepointChoiceUtils {
         const uniqueValues = [...new Set(selectedValues)];
         saveData[fieldName] = uniqueValues.length > 0 ? uniqueValues : null;
 
-        if (saveData[fieldName] == null && !originalData[fieldName]) delete saveData[fieldName];
+        if (saveData[fieldName] == null && this.originalFieldWasBlank(unchangedData, fieldName))
+          delete saveData[fieldName];
         continue;
       }
 
@@ -1515,6 +1527,76 @@ export class SharepointChoiceUtils {
       saveData[fieldName] = JSON.stringify(saveData[fieldName]);
       continue;
     }
+  }
+
+  /** Removes AngularJS repeat-tracking keys from nested values before serialization. */
+  private removeAngularHashKeys(value: unknown): void {
+    if (Array.isArray(value)) {
+      value.forEach((item) => this.removeAngularHashKeys(item));
+      return;
+    }
+
+    if (!isRecord(value)) return;
+    delete value["$$hashKey"];
+    Object.values(value).forEach((item) => this.removeAngularHashKeys(item));
+  }
+
+  /** Identifies the typed SharePoint collection wrapper used for multi-value fields. */
+  private isSharePointCollection(value: unknown): value is Record<string, unknown> & { results: unknown[] } {
+    if (!isRecord(value) || !Array.isArray(value["results"]) || !isRecord(value["__metadata"])) return false;
+
+    const metadataType = value["__metadata"]["type"];
+    return (
+      (metadataType === "Collection(Edm.String)" || metadataType === "Collection(Edm.Int32)") &&
+      Object.keys(value).every((key) => key === "results" || key === "__metadata" || key === "$$hashKey")
+    );
+  }
+
+  /** Treats null, undefined, and empty text as equivalent for a loaded SharePoint field. */
+  private sameSharePointFieldValue(left: unknown, right: unknown): boolean {
+    const isBlank = (value: unknown) => value === null || value === undefined || value === "";
+    if (isBlank(left) || isBlank(right)) return isBlank(left) && isBlank(right);
+    return this.sameValue(left, right);
+  }
+
+  /** Returns whether the original snapshot explicitly contains a blank field value. */
+  private originalFieldWasBlank(originalData: SharepointChoiceForm | undefined, fieldName: string): boolean {
+    return (
+      !!originalData &&
+      Object.prototype.hasOwnProperty.call(originalData, fieldName) &&
+      this.sameSharePointFieldValue(originalData[fieldName], null)
+    );
+  }
+
+  /** Compares JSON-shaped values independent of object key order and collection metadata. */
+  private sameValue(left: unknown, right: unknown): boolean {
+    if (left instanceof Date) left = left.toJSON();
+    if (right instanceof Date) right = right.toJSON();
+    if (this.isSharePointCollection(left)) left = left["results"];
+    if (this.isSharePointCollection(right)) right = right["results"];
+    if (left === right) return true;
+    if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
+
+    if (Array.isArray(left) || Array.isArray(right)) {
+      return (
+        Array.isArray(left) &&
+        Array.isArray(right) &&
+        left.length === right.length &&
+        left.every((value, index) => this.sameValue(value, right[index]))
+      );
+    }
+    if (!isRecord(left) || !isRecord(right)) return false;
+
+    const leftKeys = Object.keys(left)
+      .filter((key) => key !== "$$hashKey")
+      .sort();
+    const rightKeys = Object.keys(right)
+      .filter((key) => key !== "$$hashKey")
+      .sort();
+    return (
+      leftKeys.length === rightKeys.length &&
+      leftKeys.every((key, index) => key === rightKeys[index] && this.sameValue(left[key], right[key]))
+    );
   }
 
   /** Returns whether the item contains any property other than the `Id` field. */
@@ -2020,16 +2102,18 @@ export class SharepointChoiceUtils {
       if (!requestUrl.Description) requestUrl.Description = requestUrl.Url;
       commonMetadata["Request"] = requestUrl;
     }
+    this.removeAngularHashKeys(commonMetadata);
+    const hasCommonMetadata = Object.keys(commonMetadata).length > 0;
 
     const errors: string[] = [];
     try {
-      if (metadata || requestUrl) {
+      if (hasCommonMetadata && (metadata || requestUrl)) {
         const folderItem = await this.sp.web.getFolderByServerRelativePath(path).getItem();
         await folderItem.update(commonMetadata);
       }
 
       // subfolders for these
-      if (additionalPath) {
+      if (hasCommonMetadata && additionalPath) {
         path += "/" + additionalPath;
         const additionalFolderItem = await this.sp.web.getFolderByServerRelativePath(path).getItem();
         await additionalFolderItem.update(commonMetadata);

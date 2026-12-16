@@ -2336,6 +2336,35 @@ describe("SharepointChoiceUtils", () => {
               ListItemAllFields: { Title: "Updated title" },
               OldListItemAllFields: { Title: "Existing title" },
             },
+            {
+              FileName: "same-metadata.docx",
+              ServerRelativeUrl: "/sites/test/Shared Documents/same-metadata.docx",
+              ListItemAllFields: { Settings: { first: "one", second: "two" } },
+              OldListItemAllFields: { Settings: { second: "two", first: "one" } },
+            },
+            {
+              FileName: "empty-field.docx",
+              ServerRelativeUrl: "/sites/test/Shared Documents/empty-field.docx",
+              ListItemAllFields: { Optional: null },
+              OldListItemAllFields: { Optional: null },
+            },
+            {
+              FileName: "blank-representations.docx",
+              ServerRelativeUrl: "/sites/test/Shared Documents/blank-representations.docx",
+              ListItemAllFields: { NullToEmpty: "", EmptyToNull: null, UndefinedToNull: null },
+              OldListItemAllFields: { NullToEmpty: null, EmptyToNull: "", UndefinedToNull: undefined },
+            },
+            {
+              FileName: "same-multivalue.docx",
+              ServerRelativeUrl: "/sites/test/Shared Documents/same-multivalue.docx",
+              ListItemAllFields: { Tags: ["Blue"] },
+              OldListItemAllFields: {
+                Tags: {
+                  results: ["Blue"],
+                  __metadata: { type: "Collection(Edm.String)" },
+                },
+              },
+            },
           ],
         },
         undefined,
@@ -2350,6 +2379,148 @@ describe("SharepointChoiceUtils", () => {
       else delete contextWindow._spPageContextInfo;
       if (!watermarkWasPresent) document.getElementById("sp-environment-watermark")?.remove();
     }
+  });
+
+  it("strips nested Angular hash keys before saving changed file metadata", async () => {
+    const contextWindow = window as typeof window & {
+      _spPageContextInfo?: { webAbsoluteUrl: string; userLoginName?: string };
+    };
+    const previousContext = contextWindow._spPageContextInfo;
+    const watermarkWasPresent = document.getElementById("sp-environment-watermark") !== null;
+    contextWindow._spPageContextInfo = {
+      webAbsoluteUrl: "https://example.test/sites/test",
+      userLoginName: "test-user",
+    };
+
+    try {
+      const utils = new SharepointChoiceUtilsCtor();
+      const update = vi.fn(async () => undefined);
+      const getItem = vi.fn(async () => ({ update }));
+      const getFileByServerRelativePath = vi.fn(() => ({ getItem }));
+      utils.sp = { web: { getFileByServerRelativePath } } as unknown as typeof utils.sp;
+
+      await utils.saveFiles(
+        "/sites/test/Shared Documents",
+        undefined,
+        undefined,
+        {
+          results: [
+            {
+              FileName: "changed.docx",
+              ServerRelativeUrl: "/sites/test/Shared Documents/changed.docx",
+              ListItemAllFields: {
+                Settings: {
+                  Value: "updated",
+                  nested: { $$hashKey: "angular:1", keep: true },
+                },
+              },
+              OldListItemAllFields: {
+                Settings: { Value: "existing", nested: { keep: true } },
+              },
+            },
+          ],
+        },
+        undefined,
+      );
+
+      expect(update).toHaveBeenCalledWith({
+        Settings: JSON.stringify({ Value: "updated", nested: { keep: true } }),
+      });
+    } finally {
+      if (previousContext) contextWindow._spPageContextInfo = previousContext;
+      else delete contextWindow._spPageContextInfo;
+      if (!watermarkWasPresent) document.getElementById("sp-environment-watermark")?.remove();
+    }
+  });
+
+  it("saves null for fields missing from an incomplete file metadata snapshot", async () => {
+    const contextWindow = window as typeof window & {
+      _spPageContextInfo?: { webAbsoluteUrl: string; userLoginName?: string };
+    };
+    const previousContext = contextWindow._spPageContextInfo;
+    const watermarkWasPresent = document.getElementById("sp-environment-watermark") !== null;
+    contextWindow._spPageContextInfo = {
+      webAbsoluteUrl: "https://example.test/sites/test",
+      userLoginName: "test-user",
+    };
+
+    try {
+      const utils = new SharepointChoiceUtilsCtor();
+      const update = vi.fn(async () => undefined);
+      const getItem = vi.fn(async () => ({ update }));
+      const getFileByServerRelativePath = vi.fn(() => ({ getItem }));
+      utils.sp = { web: { getFileByServerRelativePath } } as unknown as typeof utils.sp;
+
+      await utils.saveFiles(
+        "/sites/test/Shared Documents",
+        undefined,
+        undefined,
+        {
+          results: [
+            {
+              FileName: "partial.docx",
+              ServerRelativeUrl: "/sites/test/Shared Documents/partial.docx",
+              ListItemAllFields: { Title: null },
+              OldListItemAllFields: { Id: 42, Created: new Date("2024-01-01T00:00:00Z") },
+            },
+          ],
+        },
+        undefined,
+      );
+
+      expect(update).toHaveBeenCalledOnce();
+      expect(update).toHaveBeenCalledWith({ Title: null });
+    } finally {
+      if (previousContext) contextWindow._spPageContextInfo = previousContext;
+      else delete contextWindow._spPageContextInfo;
+      if (!watermarkWasPresent) document.getElementById("sp-environment-watermark")?.remove();
+    }
+  });
+
+  it("preserves JSON note objects that happen to contain a results property", async () => {
+    const utils = createUtils();
+    const update = vi.fn(async (_fields: SharepointChoiceForm) => undefined);
+    const getById = vi.fn(() => ({ update }));
+    const getByTitle = vi.fn(() => ({ items: { getById } }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+    const note = { results: ["note text"], category: "history" };
+
+    await utils.save({ Id: 42, Note: note }, { Note: null }, "Requests");
+
+    expect(update.mock.calls[0]![0]["Note"]).toBe(JSON.stringify(note));
+  });
+
+  it("only suppresses generated clears when the original field is explicitly blank", async () => {
+    const utils = createUtils();
+    const update = vi.fn(async (_fields: SharepointChoiceForm) => undefined);
+    const getById = vi.fn(() => ({ update }));
+    const getByTitle = vi.fn(() => ({ items: { getById } }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+
+    await utils.save({ Id: 42, Link: { Url: "" } }, {}, "Requests");
+    await utils.save({ Id: 42, Link: { Url: "" } }, { Link: null }, "Requests");
+
+    expect(update).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledWith({ Link: null });
+  });
+
+  it("does not update folders when the supplied common metadata is empty", async () => {
+    const utils = createUtils();
+    const update = vi.fn(async () => undefined);
+    const getItem = vi.fn(async () => ({ update }));
+    const getFolderByServerRelativePath = vi.fn(() => ({ getItem }));
+    utils.sp = { web: { getFolderByServerRelativePath } } as unknown as typeof utils.sp;
+
+    await utils.saveFiles(
+      "/sites/test/Shared Documents",
+      "Subfolder",
+      undefined,
+      { results: [] },
+      {},
+    );
+
+    expect(getFolderByServerRelativePath).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("exposes the configured SharePoint context and reads the current user's permissions", async () => {
