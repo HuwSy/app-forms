@@ -21,9 +21,9 @@ class TestChangeDetectorRef extends ChangeDetectorRef {
   override reattach(): void {}
 }
 
-function createSample(): SampleComponent {
+function createSample(attributes: Record<string, string | null> = {}): SampleComponent {
   return new SampleComponent(
-    new ElementRef({ getAttribute: () => null } as unknown as HTMLElement),
+    new ElementRef({ getAttribute: (name: string) => attributes[name] ?? null } as unknown as HTMLElement),
     new TestChangeDetectorRef(),
     TestBed.inject(SharepointChoiceRefresh),
   );
@@ -32,6 +32,30 @@ function createSample(): SampleComponent {
 afterEach(() => vi.restoreAllMocks());
 
 describe("SampleComponent", () => {
+  it("uses the query-string list before the host list attribute", () => {
+    const originalUrl = document.location.href;
+    window.history.replaceState(null, "", "/?list=Query%20List");
+
+    try {
+      expect(createSample({ list: "Host List" }).listTitle).toBe("Query List");
+    } finally {
+      window.history.replaceState(null, "", originalUrl);
+    }
+  });
+
+  it("uses the trimmed host list attribute, then falls back to List", () => {
+    const originalUrl = document.location.href;
+    window.history.replaceState(null, "", "/");
+
+    try {
+      expect(createSample({ list: "  Host List  " }).listTitle).toBe("Host List");
+      expect(createSample({ list: "  " }).listTitle).toBe("List");
+      expect(createSample().listTitle).toBe("List");
+    } finally {
+      window.history.replaceState(null, "", originalUrl);
+    }
+  });
+
   it("opens and closes the SharePoint utilities modal", () => {
     const sample = createSample();
 
@@ -79,6 +103,64 @@ describe("SampleComponent", () => {
     expect(headers).toContain("Notes");
     expect(documents?.querySelector('app-choice[field="DocumentType"]')).not.toBeNull();
     expect(documents?.querySelector('app-choice[field="Notes"]')).not.toBeNull();
+    fixture.destroy();
+  });
+
+  it("preserves an invalid required field when pasting into comments on another tab", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SampleComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SampleComponent);
+    vi.spyOn(fixture.componentInstance, "ngOnInit").mockResolvedValue();
+    fixture.componentInstance.startDemo();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const title = fixture.nativeElement.querySelector('app-choice[field="Title"]') as HTMLElement;
+    const titleInput = title.querySelector("input") as HTMLInputElement;
+    titleInput.value = "A";
+    titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    titleInput.dispatchEvent(new Event("change", { bubbles: true }));
+    titleInput.dispatchEvent(new Event("blur"));
+    titleInput.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(titleInput.classList.contains("ng-invalid")).toBe(true);
+    expect(titleInput.classList.contains("ng-touched")).toBe(true);
+
+    const commentsTab = fixture.nativeElement.querySelector("#demo-comments-tab") as HTMLButtonElement;
+    commentsTab.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const editor = fixture.nativeElement.querySelector(
+      'app-choice[field="NoteField"] [contenteditable="true"]',
+    ) as HTMLElement;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        items: [],
+        getData: (type: string) => (type === "text/html" ? "<p>Pasted comment</p>" : "Pasted comment"),
+      },
+    });
+    editor.dispatchEvent(event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.demoForm["NoteField"]).toContain("Pasted comment");
+    expect(titleInput.classList.contains("ng-invalid")).toBe(true);
+    expect(titleInput.classList.contains("ng-touched")).toBe(true);
+
+    const detailsTab = fixture.nativeElement.querySelector("#demo-details-tab") as HTMLButtonElement;
+    detailsTab.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(title.querySelector(".Required")).not.toBeNull();
+    expect(titleInput.classList.contains("ng-invalid")).toBe(true);
+    expect(titleInput.classList.contains("ng-touched")).toBe(true);
     fixture.destroy();
   });
 
@@ -496,5 +578,25 @@ describe("SampleComponent", () => {
       undefined,
     );
     expect(saveFiles).toHaveBeenCalledWith("/sites/demo/Shared", undefined, undefined, { results: [] }, {});
+  });
+
+  it("renders async folder updates without another user interaction", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SampleComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SampleComponent);
+    const sample = fixture.componentInstance;
+    vi.spyOn(sample, "ngOnInit").mockResolvedValue();
+    sample.utilityModalVisible = true;
+    vi.spyOn(SharepointChoiceUtils.prototype, "getRoot").mockResolvedValue("/sites/demo/Shared");
+    fixture.detectChanges();
+
+    await sample.loadFolderRoot();
+    await fixture.whenStable();
+
+    const folderPath = fixture.nativeElement.querySelector('input[name="folderPath"]') as HTMLInputElement;
+    expect(folderPath.value).toBe("/sites/demo/Shared");
+    fixture.destroy();
   });
 });

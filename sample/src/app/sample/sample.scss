@@ -262,6 +262,34 @@ button:disabled {
   max-height: 90vh;
 }
 
+.DemoTabs {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 0;
+  border-bottom: 1px solid #20476b;
+}
+
+.DemoTabs button {
+  margin-bottom: -1px;
+  border: 1px solid #20476b;
+  border-radius: 4px 4px 0 0;
+  color: #20476b;
+  background: #fff;
+}
+
+.DemoTabs button[aria-pressed="true"] {
+  color: #fff;
+  background: #16314a;
+}
+
+.DemoTabPanel {
+  padding-top: 12px;
+}
+
+.DemoTabPanel[hidden] {
+  display: none;
+}
+
 .ConfigUpload {
   display: grid;
   gap: 8px;
@@ -339,6 +367,7 @@ button:disabled {
 }
 
 .IconButton {
+  flex-shrink: 0;
   width: 36px;
   height: 36px;
   padding: 0;

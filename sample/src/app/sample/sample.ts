@@ -48,7 +48,7 @@ const DEMO_FIELDS: SharepointChoiceList = {
   Title: {
     TypeAsString: "Text",
     InternalName: "Title",
-    Title: "Title (pattern validated)",
+    Title: "Title (pattern validated to 2,60 characters)",
     Required: true,
     MaxLength: 60,
   },
@@ -111,14 +111,24 @@ function createDemoForm(): SharepointChoiceForm {
     UserFieldId: null,
     URLField: { Description: "", Url: "" },
     GeolocationField: { Latitude: "51.5074", Longitude: "-0.1278" },
-    Attachments: { results: [] },
     Documents: {
       results: [
         {
           FileName: "sample.pdf",
           Length: 2048,
           ListItemAllFields: {
-            Title: "Sample document",
+            Title: "Sample uploading",
+            DocumentType: "Guide",
+            Notes: "Example file notes",
+          },
+        },
+        {
+          FileName: "sample2.pdf",
+          Length: 2048,
+          ServerRelativeUrl: "#",
+          TimeCreated: new Date(),
+          ListItemAllFields: {
+            Title: "Sample uploaded",
             DocumentType: "Guide",
             Notes: "Example file notes",
           },
@@ -261,7 +271,7 @@ export class SampleComponent implements OnInit {
   readonly apiDataTypes = ["json", "text", "buffer", "none"] as const;
   readonly apiEnvironments = ["DEV", "SIT", "TST", "PRE", "LIVE", "LOCAL"] as const;
 
-  listTitle = new URLSearchParams(document.location.search).get("list")?.trim() || "List";
+  listTitle = "List";
   loading = true;
   saving = false;
   isFormVisible = false;
@@ -319,6 +329,7 @@ export class SampleComponent implements OnInit {
   editableFields: SampleField[] = [];
   /** Self-contained field-type demo form state; nothing here is submitted to SharePoint. */
   isDemoVisible = false;
+  demoTab: "Details" | "Comments" = "Details";
   demoRo = false;
   demoForm: SharepointChoiceForm = createDemoForm();
   demoFieldStates: Record<string, SharepointChoiceFieldState> = {};
@@ -326,7 +337,7 @@ export class SampleComponent implements OnInit {
   /** Demo-form override example: relaxes the Title metadata for one control only. */
   readonly demoTitleOverride: SharepointChoiceField = {
     ...DEMO_FIELDS["Title"]!,
-    Required: false,
+    Required: true,
     MaxLength: 255,
   };
 
@@ -342,6 +353,10 @@ export class SampleComponent implements OnInit {
     private readonly changeDetector: ChangeDetectorRef,
     private readonly refresh: SharepointChoiceRefresh,
   ) {
+    this.listTitle =
+      new URLSearchParams(document.location.search).get("list")?.trim() ||
+      element.nativeElement.getAttribute("list")?.trim() ||
+      "List";
     this.description =
       this.description || element.nativeElement.getAttribute("description") || "SharePoint list controls in Angular";
     this.context = this.context || element.nativeElement.getAttribute("context") || "";
@@ -356,6 +371,8 @@ export class SampleComponent implements OnInit {
     this.loading = true;
     this.errorMessage = undefined;
     this.statusMessage = undefined;
+    this.allEditing = false;
+    this.dirtyRowCount = 0;
     this.changeDetector.markForCheck();
     void this.loadPermissions();
 
@@ -482,6 +499,7 @@ export class SampleComponent implements OnInit {
   startDemo(): void {
     this.demoForm = createDemoForm();
     this.demoFieldStates = {};
+    this.demoTab = "Details";
     this.isDemoVisible = true;
     this.statusMessage = undefined;
   }
@@ -511,6 +529,7 @@ export class SampleComponent implements OnInit {
     for (const key of Object.keys(this.demoForm)) delete this.demoForm[key];
     Object.assign(this.demoForm, fresh);
     this.demoFieldStates = {};
+    this.demoTab = "Details";
     this.refresh.refresh({ form: this.demoForm, spec: this.demoFields });
   }
 
@@ -531,6 +550,8 @@ export class SampleComponent implements OnInit {
       this.errorMessage = undefined;
     } catch (error: unknown) {
       this.reportError(error);
+    } finally {
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -653,6 +674,8 @@ export class SampleComponent implements OnInit {
       this.apiConfigMessage = "Configuration loaded. Confirm the API URL and scope before making a request.";
     } catch (error: unknown) {
       this.apiConfigMessage = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -750,6 +773,8 @@ export class SampleComponent implements OnInit {
       this.folderError = undefined;
     } catch (error: unknown) {
       this.reportFolderError(error);
+    } finally {
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -815,6 +840,8 @@ export class SampleComponent implements OnInit {
       this.folderStatus = `Uploaded ${files.length} file${files.length === 1 ? "" : "s"} and saved folder metadata.`;
     } catch (error: unknown) {
       this.reportFolderError(error);
+    } finally {
+      this.changeDetector.markForCheck();
     }
   }
 
@@ -855,6 +882,8 @@ export class SampleComponent implements OnInit {
       this.folderError = undefined;
     } catch (error: unknown) {
       this.reportFolderError(error);
+    } finally {
+      this.changeDetector.markForCheck();
     }
   }
 

@@ -16,7 +16,7 @@
   <section
     class="Toolbar"
     aria-label="List options">
-    <label for="list-title">SharePoint list</label>
+    <label for="list-title">List</label>
     <input
       id="list-title"
       name="listTitle"
@@ -27,45 +27,49 @@
       class="SecondaryButton"
       (click)="loadList()"
       [disabled]="loading">
-      Load list
+      Load
+    </button>
+    <button
+      type="button"
+      class="SecondaryButton"
+      [disabled]="loading"
+      [hidden]="allEditing && dirtyRowCount > 0"
+      (click)="allEditing = !allEditing">
+      {{ allEditing ? 'Exit edit' : 'Edit all' }}
+    </button>
+    <button
+      type="button"
+      class="SecondaryButton"
+      [disabled]="loading"
+      (click)="saveInlineChanges()"
+      [hidden]="!(allEditing && dirtyRowCount > 0)">
+      {{ saving ? 'Saving…' : 'Save (' + dirtyRowCount + ')' }}
     </button>
     <button
       type="button"
       class="PrimaryButton"
       (click)="startNewItem()"
       [disabled]="loading || editableFields.length === 0">
-      + New item
+      + New
     </button>
+    <br />
     <button
       type="button"
       class="SecondaryButton"
       (click)="startDemo()">
-      Field type demo
-    </button>
-    <button
-      type="button"
-      class="SecondaryButton"
-      (click)="allEditing = !allEditing">
-      {{ allEditing ? 'Exit edit all' : 'Edit all rows' }}
-    </button>
-    <button
-      type="button"
-      class="SecondaryButton"
-      (click)="saveInlineChanges()"
-      [disabled]="saving || dirtyRowCount === 0">
-      {{ saving ? 'Saving…' : 'Save inline edits (' + dirtyRowCount + ')' }}
+      Field demo
     </button>
     <button
       type="button"
       class="SecondaryButton"
       (click)="openApiModal()">
-      Call API
+      MSAL API
     </button>
     <button
       type="button"
       class="SecondaryButton"
       (click)="openUtilitiesModal()">
-      SharePoint utilities
+      Utilities
     </button>
   </section>
 
@@ -403,12 +407,12 @@
           <p class="Eyebrow">Self-contained example</p>
           <h2 id="demo-title">Field type demo</h2>
           <p>
-            One of every supported field type with cosmetic and functional options. Nothing here submits anywhere — try
-            pasting an image into the rich text note, typing a short title to see pattern validation, choosing a colour
-            then opening the multi-choice list (its options filter to match), or clicking the map link on the
-            geolocation field to open Bing Maps. Attachments support drag and drop from local files, Outlook messages,
-            and Teams library links, with ZIP/MSG/EML extraction enabled. The files-with-metadata example shows a
-            document-type dropdown and notes textbox as file columns.
+            One of every supported field type with cosmetic and functional options. Nothing here submits anywhere —
+            leave Title invalid, switch to Comments, then paste into the rich text note to see validation persist across
+            tabs. You can also choose a colour then open the multi-choice list (its options filter to match), or click
+            the map link on the geolocation field to open Bing Maps. Attachments support drag and drop from local files,
+            Outlook messages, and Teams library links, with ZIP/MSG/EML extraction enabled. The files-with-metadata
+            example shows a document-type dropdown and notes textbox as file columns.
           </p>
         </div>
         <button
@@ -438,19 +442,62 @@
           Reset demo form
         </button>
       </div>
-      <ng-container *ngFor="let field of demoFields | keyvalue">
+      <div
+        class="DemoTabs"
+        role="group"
+        aria-label="Demo item tabs">
+        <button
+          id="demo-details-tab"
+          type="button"
+          aria-controls="demo-details-panel"
+          [attr.aria-pressed]="demoTab === 'Details'"
+          (click)="demoTab = 'Details'">
+          Details
+        </button>
+        <button
+          id="demo-comments-tab"
+          type="button"
+          aria-controls="demo-comments-panel"
+          [attr.aria-pressed]="demoTab === 'Comments'"
+          (click)="demoTab = 'Comments'">
+          Comments
+        </button>
+      </div>
+      <div
+        id="demo-details-panel"
+        class="DemoTabPanel"
+        role="region"
+        aria-labelledby="demo-details-tab"
+        [hidden]="demoTab !== 'Details'">
+        <ng-container *ngFor="let field of demoFields | keyvalue">
+          <app-choice
+            *ngIf="field.key !== 'NoteField'"
+            [form]="demoForm"
+            [spec]="demoFields"
+            [field]="field.key"
+            [disabled]="demoRo"
+            [override]="field.key === 'Title' ? demoTitleOverride : undefined"
+            [text]="field.key === 'Title' ? titleTextOptions : undefined"
+            [select]="field.key === 'MultiChoiceField' ? demoMultiChoiceOptions : selectOptions"
+            [file]="field.key === 'Documents' ? documentFileOptions : field.key === 'Attachments' ? fileOptions : undefined"
+            (stateChange)="onDemoStateChange($event)">
+          </app-choice>
+        </ng-container>
+      </div>
+      <div
+        id="demo-comments-panel"
+        class="DemoTabPanel"
+        role="region"
+        aria-labelledby="demo-comments-tab"
+        [hidden]="demoTab !== 'Comments'">
         <app-choice
           [form]="demoForm"
           [spec]="demoFields"
-          [field]="field.key"
+          [field]="'NoteField'"
           [disabled]="demoRo"
-          [override]="field.key === 'Title' ? demoTitleOverride : undefined"
-          [text]="field.key === 'Title' ? titleTextOptions : undefined"
-          [select]="field.key === 'MultiChoiceField' ? demoMultiChoiceOptions : selectOptions"
-          [file]="field.key === 'Documents' ? documentFileOptions : field.key === 'Attachments' ? fileOptions : undefined"
           (stateChange)="onDemoStateChange($event)">
         </app-choice>
-      </ng-container>
+      </div>
       <div
         class="Notice DemoValidation"
         role="status"
