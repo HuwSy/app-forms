@@ -422,6 +422,11 @@
       <div class="Actions DemoActions">
         <button
           type="button"
+          (click)="demoRo = !demoRo">
+          Toggle ReadOnly
+        </button>
+        <button
+          type="button"
           class="SecondaryButton"
           (click)="stampDemoTitle()">
           Stamp title via refresh bus
@@ -438,6 +443,7 @@
           [form]="demoForm"
           [spec]="demoFields"
           [field]="field.key"
+          [diabled]="demoRo"
           [override]="field.key === 'Title' ? demoTitleOverride : undefined"
           [text]="field.key === 'Title' ? titleTextOptions : undefined"
           [select]="field.key === 'MultiChoiceField' ? demoMultiChoiceOptions : selectOptions"
