@@ -319,6 +319,7 @@ export class SampleComponent implements OnInit {
   editableFields: SampleField[] = [];
   /** Self-contained field-type demo form state; nothing here is submitted to SharePoint. */
   isDemoVisible = false;
+  demoRo = false;
   demoForm: SharepointChoiceForm = createDemoForm();
   demoFieldStates: Record<string, SharepointChoiceFieldState> = {};
   readonly demoFields = DEMO_FIELDS;
