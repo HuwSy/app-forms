@@ -1541,13 +1541,13 @@ export class SharepointChoiceUtils {
     Object.values(value).forEach((item) => this.removeAngularHashKeys(item));
   }
 
-  /** Identifies the typed SharePoint collection wrapper used for multi-value fields. */
+  /** Identifies the typed SharePoint collection wrapper used for multi-value fields, most but not all include __metadata. */
   private isSharePointCollection(value: unknown): value is Record<string, unknown> & { results: unknown[] } {
-    if (!isRecord(value) || !Array.isArray(value["results"]) || !isRecord(value["__metadata"])) return false;
+    if (!isRecord(value) || !Array.isArray(value["results"])) return false;
 
-    const metadataType = value["__metadata"]["type"];
+    const metadataType = value["__metadata"]?.["type"];
     return (
-      (metadataType === "Collection(Edm.String)" || metadataType === "Collection(Edm.Int32)") &&
+      (!metadataType || metadataType == "Collection(Edm.String)" || metadataType == "Collection(Edm.Int32)") &&
       Object.keys(value).every((key) => key === "results" || key === "__metadata" || key === "$$hashKey")
     );
   }
