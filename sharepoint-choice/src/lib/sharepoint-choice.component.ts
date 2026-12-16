@@ -215,8 +215,9 @@ function attachmentContentBuffer(content: ArrayBuffer | Uint8Array | string): Ar
  * Renders and edits one SharePoint list field against a mutable form object.
  *
  * Field metadata comes from `spec` with `override` taking precedence. Changes
- * mutate the form, emit `change`, and notify other instances sharing the form;
- * field validity and interaction state are emitted separately by `stateChange`.
+ * mutate the form, emit `change`, and notify duplicate instances of the same
+ * field sharing the form; field validity and interaction state are emitted
+ * separately by `stateChange`.
  */
 @Component({
   selector: "app-choice",
@@ -523,7 +524,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     private errorHandler: ErrorHandler,
   ) {}
 
-  /** Initializes the host field and subscribes to refreshes for shared form/spec objects. */
+  /** Initializes the host field and subscribes to matching shared form/spec updates. */
   public ngOnInit(): void {
     this.elRef.nativeElement.setAttribute("field", this.field);
     this.initializeField();
@@ -531,7 +532,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
     this.refreshSub = this.refreshBus.changes$.subscribe((event) => {
       if (event.sourceId === this.instanceId) return;
-      if ((event.form && event.form === this._form) || (event.spec && event.spec === this._spec)) {
+      const matchesField = !event.field || event.field === this.field;
+      if (
+        matchesField &&
+        ((event.form && event.form === this._form) || (event.spec && event.spec === this._spec))
+      ) {
         this.invalidateAttachmentCache();
         this.initializeField(true);
         void this.lookupLabel();
@@ -1220,21 +1225,14 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       target: this.elRef.nativeElement,
     });
 
-    // Notify other instances (with OnPush) that share the same form/spec reference.
+    // Refresh duplicate instances of this field that share the form object.
     this.refreshBus.emit({
       sourceId: this.instanceId,
       form: this._form,
-      spec: this._spec,
       field: this.field,
     });
 
-    queueMicrotask(() => {
-      try {
-        this.chRef.detectChanges();
-      } catch {
-        this.chRef.markForCheck();
-      }
-    });
+    this.chRef.markForCheck();
   }
 
   /** Toggles the clicked multi-choice option and emits an updated results collection. */

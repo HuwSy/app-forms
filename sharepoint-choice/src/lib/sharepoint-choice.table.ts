@@ -728,6 +728,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
     return this._filter || {};
   }
   private _filter?: SharepointChoiceFilter;
+  private _openFilterColumn?: SharepointChoiceColumn;
 
   /** Per-tab column order; assigning it persists the order and refreshes columns. */
   set columnOrder(value: SharepointChoiceOrder) {
@@ -1175,10 +1176,17 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
   }
 
   private filterToggle(col: SharepointChoiceColumn, event: Event): void {
-    this.allCols.forEach((column) => {
-      if (column.field != col.field) column._filtervisible = false;
-    });
-    col._filtervisible = !col._filtervisible;
+    const shouldOpen = !col._filtervisible;
+    const closeFilters = (columns: SharepointChoiceColumn[]) => {
+      columns.forEach((column) => {
+        column._filtervisible = false;
+        if (column.children) closeFilters(column.children);
+      });
+    };
+    closeFilters(this.allCols);
+    if (this._openFilterColumn) this._openFilterColumn._filtervisible = false;
+    this._openFilterColumn = shouldOpen ? col : undefined;
+    col._filtervisible = shouldOpen;
     event.stopPropagation();
     this.chRef.markForCheck();
   }
@@ -1693,6 +1701,7 @@ export class SharepointChoiceTable implements OnInit, OnDestroy {
 
   private handleCellPaste(col: SharepointChoiceColumn, row: SharepointChoiceRow, event: ClipboardEvent): void {
     if (!this.allEditing || !col.field || !col.spec) return;
+    if (event.target instanceof HTMLElement && event.target.closest("[contenteditable='true']")) return;
 
     const clipboardText = event.clipboardData?.getData("text/plain");
     if (!clipboardText || !/[\t\r\n]/.test(clipboardText)) return;

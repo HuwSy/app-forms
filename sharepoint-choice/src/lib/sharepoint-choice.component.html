@@ -800,9 +800,9 @@
                       >
                       <button
                         type="button"
+                        class="FileLink"
                         [hidden]="!f.ServerRelativeUrl || file.download"
                         (click)="newTab(f, $event)"
-                        style="cursor: pointer"
                         [attr.aria-label]="'Open ' + (listItem['Title'] || f.FileName) + ' in SharePoint'">
                         {{ listItem["Title"] || f.FileName }}
                       </button>
@@ -979,9 +979,9 @@
                       >
                       <button
                         type="button"
+                        class="FileLink"
                         [hidden]="!f.ServerRelativeUrl || file.download"
                         (click)="newTab(f, $event)"
-                        style="cursor: pointer"
                         [attr.aria-label]="'Open ' + (listItem['Title'] || f.FileName) + ' in SharePoint'">
                         {{ listItem["Title"] || f.FileName }}
                       </button>

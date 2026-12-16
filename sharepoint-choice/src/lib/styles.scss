@@ -273,6 +273,7 @@ a.fc-event {
   .HelpToggle:focus-visible,
   .SortByDate:focus-visible,
   .FileAction:focus-visible,
+  .FileLink:focus-visible,
   .TableActions button:focus-visible,
   .Modal .Close:focus-visible,
   .people > span > button:focus-visible {
@@ -317,6 +318,24 @@ a.fc-event {
 
   .FileAction:hover {
     background: transparent;
+  }
+
+  .FileLink {
+    padding: 0;
+    border: 0;
+    margin: 0;
+    background: transparent;
+    color: #20476b;
+    font: inherit;
+    text-decoration: underline;
+    box-shadow: none;
+    cursor: pointer;
+    border-radius: 0;
+  }
+
+  .FileLink:hover {
+    background: transparent;
+    color: #16314a;
   }
 
   .people > span > button {

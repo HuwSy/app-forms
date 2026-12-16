@@ -82,6 +82,7 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
     operation: string,
     value: Array<string> | Date | string | number | null,
   ): void;
+  filterToggle(column: SharepointChoiceColumn, event: Event): void;
   headerClick(column: SharepointChoiceColumn): void;
   toggleColumnPin(column: SharepointChoiceColumn, event: Event): void;
   isColumnPinned(column: SharepointChoiceColumn): boolean;
@@ -103,7 +104,9 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
 };
 
 type SharepointChoiceComponentTestSubject = Omit<SharepointChoiceComponentType, never> & {
+  chRef: ChangeDetectorRef;
   errorHandler: ErrorHandler;
+  initializeField(force?: boolean): void;
   onUpTextSearch(searchText: string): Promise<void>;
   onUpUser(pressedKey: string | undefined): void;
   onUpUserSearch(searchText: string): Promise<void>;
@@ -133,11 +136,13 @@ function tableForTests(table: SharepointChoiceTableType): SharepointChoiceTableT
   return table as unknown as SharepointChoiceTableTestSubject;
 }
 
-function createComponent(): SharepointChoiceComponentTestSubject {
+function createComponent(
+  refreshBus: SharepointChoiceRefresh = new SharepointChoiceRefresh(),
+): SharepointChoiceComponentTestSubject {
   const component = new SharepointChoiceComponentCtor(
     new ElementRef(document.createElement("app-choice")),
     new TestChangeDetectorRef(),
-    new SharepointChoiceRefresh(),
+    refreshBus,
     new ErrorHandler(),
   );
   components.push(component);
@@ -291,6 +296,37 @@ describe("rich text clipboard images", () => {
 });
 
 describe("zoneless OnPush rendering", () => {
+  it("refreshes only matching fields when a shared form field changes", () => {
+    const form: SharepointChoiceForm = { Booking: "", CommentHistory: "" };
+    const spec: SharepointChoiceList = {
+      Booking: { TypeAsString: "Text", Required: true },
+      CommentHistory: { TypeAsString: "Note", RichText: true },
+    };
+    const refreshBus = new SharepointChoiceRefresh();
+    const createBoundChoice = (field: string, sharedForm: SharepointChoiceForm) => {
+      const component = createComponent(refreshBus);
+      component.field = field;
+      component.spec = spec;
+      component.form = sharedForm;
+      component.ngOnInit();
+      return component;
+    };
+
+    const richText = createBoundChoice("CommentHistory", form);
+    const unrelatedField = createBoundChoice("Booking", form);
+    const duplicateField = createBoundChoice("CommentHistory", form);
+    const otherFormField = createBoundChoice("CommentHistory", { CommentHistory: "" });
+    const unrelatedRefresh = vi.spyOn(unrelatedField, "initializeField");
+    const duplicateRefresh = vi.spyOn(duplicateField, "initializeField");
+    const otherFormRefresh = vi.spyOn(otherFormField, "initializeField");
+
+    richText.changed();
+
+    expect(unrelatedRefresh).not.toHaveBeenCalled();
+    expect(duplicateRefresh).toHaveBeenCalledWith(true);
+    expect(otherFormRefresh).not.toHaveBeenCalled();
+  });
+
   it("emits field dirty, touched, and validity state as users edit", async () => {
     const fixture = await createFixture(SharepointChoiceComponentCtor);
     const component = componentForTests(fixture.componentInstance);
@@ -457,6 +493,11 @@ describe("zoneless OnPush rendering", () => {
     table.selectedTab = "Records";
     fixture.detectChanges();
     await fixture.whenStable();
+    const fieldChecks = fixture.debugElement
+      .queryAll(By.directive(SharepointChoiceComponentCtor))
+      .map((debugElement) =>
+        vi.spyOn(componentForTests(debugElement.componentInstance).chRef, "detectChanges"),
+      );
 
     const cell = fixture.nativeElement.querySelector("tbody tr[role='row'] td[role='cell']") as HTMLTableCellElement;
     const event = new Event("paste", { bubbles: true, cancelable: true });
@@ -483,6 +524,55 @@ describe("zoneless OnPush rendering", () => {
         Second: { dirty: true, touched: true, valid: true },
       },
     });
+    expect(fixture.nativeElement.querySelector("tbody tr[role='row']")?.classList.contains("dirty")).toBe(true);
+    expect(fieldChecks.every((check) => check.mock.calls.length === 0)).toBe(true);
+  });
+
+  it("leaves rich-text paste and other fields' validation untouched", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = { Note: "<p>Before</p>", Title: "" };
+    table.allEditing = true;
+    table.allData = { Records: [row] };
+    table.allCols = [
+      { field: "Note", spec: { TypeAsString: "Note", RichText: true } },
+      { field: "Title", spec: { TypeAsString: "Text", Required: true } },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const requiredField = fixture.nativeElement.querySelector(
+      "tbody tr[role='row'] td[data-column-field='Title'] app-choice",
+    ) as HTMLElement;
+    const requiredInput = requiredField.querySelector("input") as HTMLInputElement;
+    requiredInput.focus();
+    requiredInput.dispatchEvent(new Event("blur"));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const requiredMarker = requiredField.querySelector(".Required");
+    expect(requiredMarker).not.toBeNull();
+    expect(requiredInput.classList.contains("ng-invalid")).toBe(true);
+    expect(requiredInput.classList.contains("ng-touched")).toBe(true);
+
+    const editor = fixture.nativeElement.querySelector(
+      "tbody tr[role='row'] td[data-column-field='Note'] [contenteditable='true']",
+    ) as HTMLElement;
+    expect(editor).not.toBeNull();
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: (type: string) => (type === "text/plain" ? "Pasted\tValue\nMore\tRows" : "") },
+    });
+
+    editor.dispatchEvent(event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(row["Title"]).toBe("");
+    expect(requiredField.querySelector(".Required")).not.toBeNull();
+    expect(requiredInput.classList.contains("ng-invalid")).toBe(true);
+    expect(requiredInput.classList.contains("ng-touched")).toBe(true);
   });
 
   it("pastes the matching part of multi-choice values and flags unmatched values", async () => {
@@ -944,6 +1034,31 @@ describe("SharepointChoiceLogging", () => {
 });
 
 describe("SharepointChoiceTable", () => {
+  it("keeps only one filter menu open across top-level, nested, and selection columns", () => {
+    const table = createTable();
+    const firstColumn: SharepointChoiceColumn = { field: "First", filter: "text" };
+    const nestedColumn: SharepointChoiceColumn = { field: "Nested", filter: "text" };
+    const selectionColumn: SharepointChoiceColumn = { field: "_selected" };
+    table.allCols = [
+      { field: "Group", children: [nestedColumn] },
+      firstColumn,
+    ];
+
+    table.filterToggle(firstColumn, new Event("click"));
+    expect(firstColumn._filtervisible).toBe(true);
+
+    table.filterToggle(nestedColumn, new Event("click"));
+    expect(firstColumn._filtervisible).toBe(false);
+    expect(nestedColumn._filtervisible).toBe(true);
+
+    table.filterToggle(selectionColumn, new Event("click"));
+    expect(nestedColumn._filtervisible).toBe(false);
+    expect(selectionColumn._filtervisible).toBe(true);
+
+    table.filterToggle(selectionColumn, new Event("click"));
+    expect(selectionColumn._filtervisible).toBe(false);
+  });
+
   it("copies and restores a share URL while preserving existing query and hash values", async () => {
     const previousUrl = window.location.href;
     window.history.replaceState(null, "", "/records?existing=value#section");

@@ -20,7 +20,7 @@ export class SharepointChoiceRefresh {
   }
 
   /**
-   * Triggers a refresh for any SharepointChoiceComponent instances bound to the same form reference.
+   * Triggers a refresh for instances bound to the same form reference, optionally restricted to one field.
    * Use this after mutating the form object outside of SharepointChoiceComponent.
    */
   public refreshForm(form: SharepointChoiceForm, field?: string): void {
@@ -28,7 +28,7 @@ export class SharepointChoiceRefresh {
   }
 
   /**
-   * Triggers a refresh for any SharepointChoiceComponent instances bound to the same spec reference.
+   * Triggers a refresh for instances bound to the same spec reference, optionally restricted to one field.
    * Use this after mutating the spec object outside of SharepointChoiceComponent.
    */
   public refreshSpec(spec: SharepointChoiceList, field?: string): void {
