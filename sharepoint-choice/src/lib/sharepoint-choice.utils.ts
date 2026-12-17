@@ -1547,7 +1547,7 @@ export class SharepointChoiceUtils {
 
     const metadataType = value["__metadata"]?.["type"];
     return (
-      (!metadataType || metadataType == "Collection(Edm.String)" || metadataType == "Collection(Edm.Int32)") &&
+      (metadataType === undefined || metadataType === "Collection(Edm.String)" || metadataType === "Collection(Edm.Int32)") &&
       Object.keys(value).every((key) => key === "results" || key === "__metadata" || key === "$$hashKey")
     );
   }
