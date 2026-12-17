@@ -4,6 +4,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "build": "ng build --aot --delete-output-path --output-hashing=none --configuration production",
     "test": "ng test sample --watch=false"
   },
   "dependencies": {
