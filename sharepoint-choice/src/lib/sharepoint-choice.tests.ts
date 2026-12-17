@@ -20,6 +20,7 @@ import {
   SharepointChoiceTabs,
   SharepointChoiceList,
   SharepointChoiceAttachment,
+  SharepointChoiceChangeEvent,
   SharepointChoiceFieldStateEvent,
   MAX_PASTED_IMAGE_SIZE_BYTES,
   SharepointChoiceRowStateChangeEvent,
@@ -325,6 +326,270 @@ describe("zoneless OnPush rendering", () => {
     expect(unrelatedRefresh).not.toHaveBeenCalled();
     expect(duplicateRefresh).toHaveBeenCalledWith(true);
     expect(otherFormRefresh).not.toHaveBeenCalled();
+  });
+
+  it("refreshes sibling fields after a text-selection callback mutates the shared form", async () => {
+    const form: SharepointChoiceForm = { "Policy Search": "", PolicyNumber: "" };
+    const spec: SharepointChoiceList = {
+      "Policy Search": { TypeAsString: "Text" },
+      PolicyNumber: { TypeAsString: "Text", Required: true },
+    };
+    const refreshBus = new SharepointChoiceRefresh();
+    const createBoundChoice = (field: string) => {
+      const component = createComponent(refreshBus);
+      component.field = field;
+      component.spec = spec;
+      component.form = form;
+      component.ngOnInit();
+      return component;
+    };
+
+    const policySearch = createBoundChoice("Policy Search");
+    const policyNumber = createBoundChoice("PolicyNumber");
+    const siblingRefresh = vi.spyOn(policyNumber, "initializeField");
+    policySearch.text = {
+      search: async () => [],
+      select: async (result) => {
+        form["PolicyNumber"] = result["PolicyNumber"];
+      },
+    };
+
+    await policySearch.selectedText({ "Policy Search": "Policy 1234567", PolicyNumber: "1234567" });
+
+    expect(form["PolicyNumber"]).toBe("1234567");
+    expect(siblingRefresh).toHaveBeenCalledWith(true);
+  });
+
+  it("updates native form validity after selecting a policy that fills required sibling fields", async () => {
+    class PolicySelectionHost {
+      form: SharepointChoiceForm = {
+        "Policy Search": "",
+        PolicyNumber: "",
+        Sequence: "",
+        UnderwritingYear: "",
+      };
+      spec: SharepointChoiceList = {
+        PolicyNumber: { TypeAsString: "Text" },
+        Sequence: { TypeAsString: "Text" },
+        UnderwritingYear: { TypeAsString: "Text" },
+      };
+      search = async () => [];
+      select = async (result: SharepointChoiceSearchResult) => {
+        this.form["PolicyNumber"] = result["PolicyNumber"];
+        this.form["Sequence"] = result["Sequence"];
+        this.form["UnderwritingYear"] = result["UnderwritingYear"];
+      };
+    }
+
+    Component({
+      standalone: true,
+      imports: [SharepointChoiceComponentCtor],
+      template: `
+        <form #policyForm>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'Policy Search'"
+            [override]="{ TypeAsString: 'Text' }"
+            [text]="{ search: search, select: select }">
+          </app-choice>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'PolicyNumber'"
+            [override]="{ Required: true }"
+            [text]="{ pattern: '^[0-9]{7}$' }">
+          </app-choice>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'Sequence'"
+            [override]="{ Required: true }"
+            [text]="{ pattern: '^[0-9]+$' }">
+          </app-choice>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'UnderwritingYear'"
+            [override]="{ Required: true }"
+            [text]="{ pattern: '^20[0-9]{2}$' }">
+          </app-choice>
+          <button [disabled]="!policyForm.checkValidity()">Submit</button>
+        </form>
+      `,
+    })(PolicySelectionHost);
+
+    const fixture = await createFixture(PolicySelectionHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const formElement = fixture.nativeElement.querySelector("form") as HTMLFormElement;
+    const button = fixture.nativeElement.querySelector("button") as HTMLButtonElement;
+    expect(formElement.checkValidity()).toBe(false);
+    expect(button.disabled).toBe(true);
+
+    const search = fixture.debugElement.queryAll(By.directive(SharepointChoiceComponentCtor))[0];
+    if (!search) throw new Error("Policy search field was not rendered.");
+    await componentForTests(search.componentInstance).selectedText({
+      "Policy Search": "1234567",
+      PolicyNumber: "1234567",
+      Sequence: "4",
+      UnderwritingYear: "2026",
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(formElement.checkValidity()).toBe(true);
+    expect(button.disabled).toBe(false);
+    const inputs = fixture.nativeElement.querySelectorAll("app-choice input") as NodeListOf<HTMLInputElement>;
+    expect(Array.from(inputs).map((input) => input.value)).toContain("1234567");
+  });
+
+  it("refreshes dependent values and choice options after an EndDate change callback", async () => {
+    class EndDateHost {
+      form: SharepointChoiceForm = { EndDate: "", EventDate: "", Repeat: "None" };
+      spec: SharepointChoiceList = {
+        EndDate: { TypeAsString: "DateTime", DisplayFormat: 0 },
+        EventDate: { TypeAsString: "Text" },
+        Repeat: { TypeAsString: "Choice", Choices: ["None", "Monthly"] },
+      };
+
+      endDateChanged(): void {
+        this.form["EventDate"] = "2026-11-19";
+        this.form["Repeat"] = "Weekly";
+        const repeatSpec = this.spec["Repeat"];
+        if (!repeatSpec) throw new Error("Repeat field metadata is missing.");
+        repeatSpec.Choices = ["None", "Weekly"];
+      }
+    }
+
+    Component({
+      standalone: true,
+      imports: [SharepointChoiceComponentCtor],
+      template: `
+        <app-choice [form]="form" [spec]="spec" [field]="'EndDate'" (change)="endDateChanged()"></app-choice>
+        <app-choice [form]="form" [spec]="spec" [field]="'EventDate'"></app-choice>
+        <app-choice [form]="form" [spec]="spec" [field]="'Repeat'"></app-choice>
+      `,
+    })(EndDateHost);
+
+    const fixture = await createFixture(EndDateHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const endDate = fixture.debugElement.queryAll(By.directive(SharepointChoiceComponentCtor))[0];
+    if (!endDate) throw new Error("EndDate field was not rendered.");
+    const endDateControl = fixture.nativeElement.querySelector(
+      "app-choice[field='EndDate'] input",
+    ) as HTMLInputElement;
+    endDateControl.value = "2026-12-17";
+    endDateControl.dispatchEvent(new Event("input", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const eventDateControl = fixture.nativeElement.querySelector(
+      "app-choice[field='EventDate'] input",
+    ) as HTMLInputElement;
+    const repeatControl = fixture.nativeElement.querySelector(
+      "app-choice[field='Repeat'] select",
+    ) as HTMLSelectElement;
+    expect(componentForTests(endDate.componentInstance).form["EventDate"]).toBe("2026-11-19");
+    expect(eventDateControl.value).toBe("2026-11-19");
+    expect(repeatControl.value).toBe("Weekly");
+    expect(Array.from(repeatControl.options).map((option) => option.textContent?.trim())).toContain("Weekly");
+  });
+
+  it("appends successive MultiChoice selections and keeps emitted and displayed values in sync", async () => {
+    class MultiChoiceHost {
+      form: SharepointChoiceForm = { Tags: { results: [] } };
+      spec: SharepointChoiceList = {
+        Tags: { TypeAsString: "MultiChoice", Choices: ["Alpha", "Beta", "Gamma"] },
+      };
+      changes: SharepointChoiceChangeEvent[] = [];
+
+      recordChange(event: SharepointChoiceChangeEvent): void {
+        this.changes.push(event);
+      }
+    }
+
+    Component({
+      standalone: true,
+      imports: [SharepointChoiceComponentCtor],
+      template: `
+        <app-choice
+          [form]="form"
+          [spec]="spec"
+          [field]="'Tags'"
+          (change)="recordChange($event)">
+        </app-choice>
+      `,
+    })(MultiChoiceHost);
+
+    const fixture = await createFixture(MultiChoiceHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const host = fixture.componentInstance;
+    const select = fixture.nativeElement.querySelector("app-choice select[multiple]") as HTMLSelectElement;
+    const selectOption = async (value: string) => {
+      const option = Array.from(select.options).find((candidate) => candidate.textContent?.trim() === value);
+      if (!option) throw new Error(`Missing MultiChoice option ${value} in ${select.outerHTML}.`);
+      const mouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      option.dispatchEvent(mouseDown);
+      expect(mouseDown.defaultPrevented).toBe(true);
+      option.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    await selectOption("Alpha");
+    expect(host.form["Tags"]).toMatchObject({ results: ["Alpha"] });
+    expect(Array.from(select.selectedOptions).map((option) => option.textContent?.trim())).toEqual(["Alpha"]);
+
+    await selectOption("Beta");
+    expect(host.form["Tags"]).toMatchObject({ results: ["Alpha", "Beta"] });
+    expect(
+      Array.from(select.options).map((option) => [option.textContent?.trim(), option.selected]),
+    ).toEqual([
+      ["Alpha", true],
+      ["Beta", true],
+      ["Gamma", false],
+    ]);
+    expect(host.changes.map((event) => ({ field: event.field, value: event.value }))).toEqual([
+      { field: "Tags", value: ["Alpha"] },
+      { field: "Tags", value: ["Alpha", "Beta"] },
+    ]);
+  });
+
+  it("refreshes sibling fields after a change listener mutates the shared form", () => {
+    const form: SharepointChoiceForm = { EndDate: "", Repeat: "None" };
+    const spec: SharepointChoiceList = {
+      EndDate: { TypeAsString: "Text" },
+      Repeat: { TypeAsString: "Choice", Choices: ["None", "Weekly"] },
+    };
+    const refreshBus = new SharepointChoiceRefresh();
+    const createBoundChoice = (field: string) => {
+      const component = createComponent(refreshBus);
+      component.field = field;
+      component.spec = spec;
+      component.form = form;
+      component.ngOnInit();
+      return component;
+    };
+
+    const endDate = createBoundChoice("EndDate");
+    const repeat = createBoundChoice("Repeat");
+    const siblingRefresh = vi.spyOn(repeat, "initializeField");
+    endDate.change.subscribe(() => {
+      form["Repeat"] = "Weekly";
+    });
+
+    endDate.changed();
+
+    expect(form["Repeat"]).toBe("Weekly");
+    expect(siblingRefresh).toHaveBeenCalledWith(true);
   });
 
   it("emits field dirty, touched, and validity state as users edit", async () => {
@@ -1784,6 +2049,52 @@ describe("SharepointChoiceComponent", () => {
     expect(component.choices()).toEqual(["Blue"]);
   });
 
+  it("refreshes nested document-type controls after a bulk attachment type update", async () => {
+    const fixture = await createFixture(SharepointChoiceComponentCtor);
+    const component = componentForTests(fixture.componentInstance);
+    const selectedAttachment: SharepointChoiceAttachment = {
+      FileName: "selected.pdf",
+      Checked: true,
+      ListItemAllFields: { DocumentType: "Existing" },
+    };
+    const untouchedAttachment: SharepointChoiceAttachment = {
+      FileName: "untouched.pdf",
+      ListItemAllFields: { DocumentType: "Existing" },
+    };
+
+    component.field = "Submission";
+    component.spec = { Submission: { TypeAsString: "Attachments" } };
+    component.form = {
+      Submission: { results: [selectedAttachment, untouchedAttachment] },
+    };
+    component.override = { TypeAsString: "Attachments" };
+    component.file = {
+      check: true,
+      doctype: "DocumentType",
+      doctypes: ["Existing", "New"],
+      spec: {},
+    };
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const bulkTypeSelect = fixture.nativeElement.querySelector(
+      'select[aria-label="Update file type for selected Submission files"]',
+    ) as HTMLSelectElement;
+    expect(bulkTypeSelect).not.toBeNull();
+    bulkTypeSelect.value = "New";
+    bulkTypeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const rowTypeSelects = fixture.nativeElement.querySelectorAll(
+      ".files tr app-choice select",
+    ) as NodeListOf<HTMLSelectElement>;
+    expect(selectedAttachment.ListItemAllFields?.["DocumentType"]).toBe("New");
+    expect(untouchedAttachment.ListItemAllFields?.["DocumentType"]).toBe("Existing");
+    expect(Array.from(rowTypeSelects).map((select) => select.value)).toEqual(["New", "Existing"]);
+  });
+
   it("renders a field when its form data is loaded after the initial render", async () => {
     const fixture = await createComponentFixture();
     try {
@@ -1891,6 +2202,8 @@ describe("SharepointChoiceComponent", () => {
 
   it("stores ensured single and multi-user selections without adding duplicates", async () => {
     const component = createComponent();
+    const changes: SharepointChoiceChangeEvent[] = [];
+    component.change.subscribe((event) => changes.push(event));
     const contextWindow = window as typeof window & {
       _spPageContextInfo?: { webAbsoluteUrl: string; userLoginName?: string };
     };
@@ -1906,7 +2219,7 @@ describe("SharepointChoiceComponent", () => {
       Reviewers: { TypeAsString: "UserMulti", Scope: "/sites/people" },
     };
     const ensureUser = vi.fn(async (loginName: string) => ({
-      Id: loginName === "ada@example.test" ? 7 : 8,
+      Id: loginName === "ada@example.test" ? 7 : loginName === "grace@example.test" ? 8 : 9,
     }));
     mockWeb.mockReturnValue({ ensureUser });
 
@@ -1918,6 +2231,7 @@ describe("SharepointChoiceComponent", () => {
       });
 
       expect(component.form["OwnerId"]).toBe(7);
+      expect(changes[0]).toMatchObject({ field: "OwnerId", value: 7 });
 
       component.field = "Reviewers";
       await component.selectedUser({
@@ -1930,14 +2244,77 @@ describe("SharepointChoiceComponent", () => {
         Title: "Grace Hopper",
         LoginName: "grace@example.test",
       });
+      await component.selectedUser({
+        Id: 0,
+        Title: "Alan Turing",
+        LoginName: "alan@example.test",
+      });
 
-      expect(component.form["ReviewersId"]).toMatchObject({ results: [8] });
-      expect(ensureUser).toHaveBeenCalledTimes(2);
+      expect(component.form["ReviewersId"]).toMatchObject({ results: [8, 9] });
+      expect(changes[1]).toMatchObject({ field: "ReviewersId", value: [8] });
+      expect(changes[3]).toMatchObject({ field: "ReviewersId", value: [8, 9] });
+      expect(ensureUser).toHaveBeenCalledTimes(3);
       expect(mockWeb).toHaveBeenCalledWith([expect.anything(), "/sites/people"]);
     } finally {
       if (previousContext) contextWindow._spPageContextInfo = previousContext;
       else delete contextWindow._spPageContextInfo;
     }
+  });
+
+  it("emits selected lookup IDs and refreshes sibling fields after a change listener", async () => {
+    const refreshBus = new SharepointChoiceRefresh();
+    const form: SharepointChoiceForm = { BrokerId: null, BrokerDescription: "" };
+    const spec: SharepointChoiceList = {
+      Broker: { TypeAsString: "Lookup", LookupList: "brokers", LookupField: "Title" },
+      BrokerDescription: { TypeAsString: "Text" },
+    };
+    const lookup = createComponent(refreshBus);
+    lookup.field = "Broker";
+    lookup.form = form;
+    lookup.spec = spec;
+    lookup.ngOnInit();
+
+    const description = createComponent(refreshBus);
+    description.field = "BrokerDescription";
+    description.form = form;
+    description.spec = spec;
+    description.ngOnInit();
+    const siblingRefresh = vi.spyOn(description, "initializeField");
+    const changes: SharepointChoiceChangeEvent[] = [];
+    lookup.change.subscribe((event) => {
+      changes.push(event);
+      form["BrokerDescription"] = "Selected broker";
+    });
+
+    await lookup.selectedText({ Id: 42, Title: "Example Broker" });
+
+    expect(form["BrokerId"]).toBe(42);
+    expect(changes[0]).toMatchObject({ field: "BrokerId", value: 42 });
+    expect(siblingRefresh).toHaveBeenCalledWith(true);
+  });
+
+  it("appends multi-lookup IDs without changing earlier emitted values", async () => {
+    const component = createComponent();
+    component.field = "RelatedBrokers";
+    component.form = { RelatedBrokersId: { results: [] } };
+    component.spec = {
+      RelatedBrokers: {
+        TypeAsString: "LookupMulti",
+        LookupList: "brokers",
+        LookupField: "Title",
+      },
+    };
+    const changes: SharepointChoiceChangeEvent[] = [];
+    component.change.subscribe((event) => changes.push(event));
+
+    await component.selectedText({ Id: 42, Title: "Example Broker" });
+    await component.selectedText({ Id: 43, Title: "Another Broker" });
+
+    expect(component.form["RelatedBrokersId"]).toMatchObject({ results: [42, 43] });
+    expect(changes.map((event) => ({ field: event.field, value: event.value }))).toEqual([
+      { field: "RelatedBrokersId", value: [42] },
+      { field: "RelatedBrokersId", value: [42, 43] },
+    ]);
   });
 
   it("maps Outlook errors before aggregating them for display", async () => {

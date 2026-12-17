@@ -1218,6 +1218,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
         ? this.field + "Id"
         : this.field;
     const changedValue = readResults(this.form[changedField]) ?? this.form[changedField];
+    const hasChangeListeners = this.change.observed;
 
     this.change.emit({
       field: changedField,
@@ -1229,7 +1230,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.refreshBus.emit({
       sourceId: this.instanceId,
       form: this._form,
-      field: this.field,
+      field: hasChangeListeners ? undefined : this.field,
     });
 
     this.chRef.markForCheck();
@@ -1257,10 +1258,11 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       this.form[this.field] = record;
     }
 
+    const updatedResults = [...results];
     // if there are selected results set the field to add/remove the most recent click
-    const selectedIndex = results.indexOf(selectedValue);
-    if (selectedIndex >= 0) results.splice(selectedIndex, 1);
-    else results.push(selectedValue);
+    const selectedIndex = updatedResults.indexOf(selectedValue);
+    if (selectedIndex >= 0) updatedResults.splice(selectedIndex, 1);
+    else updatedResults.push(selectedValue);
 
     if (selectedOption.parentElement) {
       // manually toggle html select state as mousedown false prevents the toggle as well as prevent the unselect all
@@ -1274,7 +1276,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     }
 
     // rebuild the results to ensure data triggered and display updated
-    setResults(this.form, this.field, [...new Set(results)]);
+    setResults(this.form, this.field, [...new Set(updatedResults)]);
 
     // push the change to any emitters
     this.changed();
@@ -1388,7 +1390,13 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       this.setLookupValue(selectedResult.Id, String(selectedResult[lookupFieldName] ?? ""));
     } else {
       this.form[this.field] = selectedResult[this.field];
-      if (this.text.select) await this.text.select(selectedResult, this.text.parent);
+      if (this.text.select) {
+        try {
+          await this.text.select(selectedResult, this.text.parent);
+        } finally {
+          this.refreshBus.emit({ sourceId: this.instanceId, form: this._form, spec: this._spec });
+        }
+      }
     }
 
     this.results = [];
@@ -1470,7 +1478,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   private setLookupValue(lookupId: number | null | undefined, lookupLabel: string): void {
     if (this.get("TypeAsString") == "LookupMulti") {
       if (lookupId == null) return;
-      const results = readResults(this.form[this.field + "Id"]) ?? [];
+      const results = [...(readResults(this.form[this.field + "Id"]) ?? [])];
       if (!results.includes(lookupId)) {
         results.push(lookupId);
         setResults(this.form, this.field + "Id", results);
@@ -1653,15 +1661,27 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   /** Applies the selected document type to checked attachments, clears checks, and emits. */
   private setClasses(event: Event): void {
     const selectElement = event.target as HTMLSelectElement;
+    const doctype = this.file?.doctype;
+    let updated = false;
     // set the class of the file
     this.attachmentResults().forEach((attachment) => {
       if (attachment.Checked) {
-        if (attachment.ListItemAllFields && this.file?.doctype)
-          attachment.ListItemAllFields[this.file.doctype] = selectElement?.value;
+        if (attachment.ListItemAllFields && doctype) {
+          attachment.ListItemAllFields[doctype] = selectElement?.value;
+          updated = true;
+        }
         attachment.Checked = false;
       }
     });
     if (selectElement) selectElement.value = "";
+
+    if (updated && doctype) {
+      this.refreshBus.emit({
+        sourceId: this.instanceId,
+        spec: this.loadOrGenerateSpec(doctype, "Choice"),
+        field: doctype,
+      });
+    }
 
     this.changed();
   }
@@ -2648,7 +2668,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
       // add to field
       if (this.get("TypeAsString") == "UserMulti") {
-        const results = readResults(this.form[this.field + "Id"]) ?? [];
+        const results = [...(readResults(this.form[this.field + "Id"]) ?? [])];
         results.push(ensuredUser.Id);
         setResults(this.form, this.field + "Id", results);
         this.displayedUsers.push(ensuredUser);
