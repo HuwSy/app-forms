@@ -405,10 +405,8 @@ export class SampleComponent implements OnInit {
   async ngOnInit(): Promise<void> {
     if (this.listTitle)
       await this.loadList();
-    else {
-      this.columns = this.buildColumns([]);
-      this.tableData = { "List items": DEMO_LIST, "Empty": [] };
-    }
+    else
+      this.tableData = { "Demo items": DEMO_LIST, "Empty": [] };
   }
 
   async loadList(): Promise<void> {
