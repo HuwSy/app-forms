@@ -447,6 +447,38 @@ describe("zoneless OnPush rendering", () => {
     expect(Array.from(inputs).map((input) => input.value)).toContain("1234567");
   });
 
+  it("renders invalid date field values as empty instead of throwing", async () => {
+    class InvalidDateHost {
+      form: SharepointChoiceForm = {
+        InvalidString: "Invalid Date",
+        InvalidDate: new Date(Number.NaN),
+        ValidDate: "2026-12-17",
+      };
+      spec: SharepointChoiceList = {
+        InvalidString: { TypeAsString: "DateTime", DisplayFormat: 0 },
+        InvalidDate: { TypeAsString: "DateTime", DisplayFormat: 0 },
+        ValidDate: { TypeAsString: "DateTime", DisplayFormat: 0 },
+      };
+    }
+
+    Component({
+      standalone: true,
+      imports: [SharepointChoiceComponentCtor],
+      template: `
+        <app-choice [form]="form" [spec]="spec" [field]="'InvalidString'"></app-choice>
+        <app-choice [form]="form" [spec]="spec" [field]="'InvalidDate'"></app-choice>
+        <app-choice [form]="form" [spec]="spec" [field]="'ValidDate'"></app-choice>
+      `,
+    })(InvalidDateHost);
+
+    const fixture = await createFixture(InvalidDateHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const inputs = fixture.nativeElement.querySelectorAll("input[type='date']") as NodeListOf<HTMLInputElement>;
+    expect(Array.from(inputs).map((input) => input.value)).toEqual(["", "", "2026-12-17"]);
+  });
+
   it("refreshes dependent values and choice options after an EndDate change callback", async () => {
     class EndDateHost {
       form: SharepointChoiceForm = { EndDate: "", EventDate: "", Repeat: "None" };

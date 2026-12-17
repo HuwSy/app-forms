@@ -1092,7 +1092,8 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   /** Returns a primitive/date value suitable for a template date control. */
   private templateDateValue(field: string): string | number | Date | null {
     const value = this.form[field];
-    return typeof value === "string" || typeof value === "number" || value instanceof Date ? value : null;
+    if (typeof value !== "string" && typeof value !== "number" && !(value instanceof Date)) return null;
+    return Number.isNaN(new Date(value).getTime()) ? null : value;
   }
 
   /** Reads an object property as a string, returning an empty string for unsupported values. */
