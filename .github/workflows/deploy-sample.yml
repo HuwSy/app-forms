@@ -1,0 +1,96 @@
+name: Build and deploy sample
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sharepoint-choice/package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.version.outputs.changed }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether package version changed
+        id: version
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          before="${{ github.event.before }}"
+          if [[ "$before" == "0000000000000000000000000000000000000000" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          old_version=$(git show "$before:sharepoint-choice/package.json" 2>/dev/null \
+            | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).version" || true)
+          new_version=$(node -pe "require('./sharepoint-choice/package.json').version")
+
+          echo "Previous version: $old_version"
+          echo "Current version:  $new_version"
+
+          if [[ -n "$new_version" && "$old_version" != "$new_version" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check-version
+    if: needs.check-version.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: sample/package-lock.json
+
+      - name: Install dependencies
+        working-directory: sample
+        run: npm install --install-links ; npm --prefix ../sharepoint-choice install --omit=dev
+
+      - name: Build sample
+        working-directory: sample
+        run: npm run build --
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: sample/dist/sample/browser
+
+  deploy:
+    needs: [check-version, build]
+    if: needs.check-version.outputs.changed == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
