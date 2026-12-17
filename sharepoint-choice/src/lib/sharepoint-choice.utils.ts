@@ -1545,9 +1545,12 @@ export class SharepointChoiceUtils {
   private isSharePointCollection(value: unknown): value is Record<string, unknown> & { results: unknown[] } {
     if (!isRecord(value) || !Array.isArray(value["results"])) return false;
 
-    const metadataType = value["__metadata"]?.["type"];
+    const metadata = value["__metadata"];
+    const metadataType = isRecord(metadata) ? metadata["type"] : undefined;
     return (
-      (metadataType === undefined || metadataType === "Collection(Edm.String)" || metadataType === "Collection(Edm.Int32)") &&
+      (metadataType === undefined ||
+        metadataType === "Collection(Edm.String)" ||
+        metadataType === "Collection(Edm.Int32)") &&
       Object.keys(value).every((key) => key === "results" || key === "__metadata" || key === "$$hashKey")
     );
   }
