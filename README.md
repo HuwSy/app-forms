@@ -119,8 +119,8 @@ sharepoint-choice/dist/sharepoint-choice
 From `sample`:
 
 ```bash
-npm install --include=peer --install-links
-npm --prefix ../sharepoint-choice install --omit=dev --include=peer --install-links
+npm install --install-links
+npm --prefix ../sharepoint-choice install --omit=dev # only needed if npm install has not already been executed for the library
 npm start
 ```
 
@@ -179,7 +179,7 @@ The root VS Code launch configuration **SharePoint hosted workbench (DEV)** star
 
 Before pressing F5:
 
-1. Install dependencies in `sample` (`npm install --include=peer --install-links`), the library's peer dependencies (`npm --prefix ../sharepoint-choice install --omit=dev --include=peer --install-links`), and `angular-wrapper`; install the library's dev dependencies too when building or testing the library package.
+1. Install dependencies in `sample`, the library's peer dependencies, and `angular-wrapper`; install the library's dev dependencies too when building or testing the library package.
 2. No library build is needed for the sample; it compiles the local source directly.
 3. Generate and place the trusted localhost certificate files as described above.
 4. Ensure the `Angular Wrapper` app is available on the DEV site so the hosted workbench can add it.
