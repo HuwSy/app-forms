@@ -107,6 +107,7 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
 type SharepointChoiceComponentTestSubject = Omit<SharepointChoiceComponentType, never> & {
   chRef: ChangeDetectorRef;
   errorHandler: ErrorHandler;
+  get(propertyName: string): unknown;
   initializeField(force?: boolean): void;
   onUpTextSearch(searchText: string): Promise<void>;
   onUpUser(pressedKey: string | undefined): void;
@@ -1949,6 +1950,13 @@ describe("SharepointChoiceTable", () => {
 });
 
 describe("SharepointChoiceComponent", () => {
+  it("allows metadata lookups before a field is assigned", () => {
+    const component = createComponent();
+
+    expect(component.get("TypeAsString")).toBeUndefined();
+    expect(component.get("Title")).toBe("");
+  });
+
   it("extracts EML attachments without filenames under generated names", async () => {
     const component = createComponent();
     vi.spyOn(component, "changed").mockImplementation(() => {});

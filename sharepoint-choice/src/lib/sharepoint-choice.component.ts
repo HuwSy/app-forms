@@ -1190,7 +1190,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     let value: unknown = this.override ? Reflect.get(this.override, propertyName) : undefined;
     // if no override then get from field spec selected
     if (value === undefined || value === null) {
-      const fieldSpec = (this.spec || {})[this.field.replace(/^OData_/, "")] ?? (this.spec || {})[this.field];
+      const field = this.field;
+      const fieldSpec = field
+        ? (this.spec || {})[field.replace(/^OData_/, "")] ?? (this.spec || {})[field]
+        : undefined;
       if (fieldSpec) value = Reflect.get(fieldSpec, propertyName);
     }
 
