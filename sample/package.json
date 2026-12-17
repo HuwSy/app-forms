@@ -3,8 +3,7 @@
   "version": "0.0.8",
   "scripts": {
     "ng": "ng",
-    "start": "ng serve --configuration development",
-    "bundle": "ng build --aot --delete-output-path --output-hashing=none",
+    "start": "ng serve",
     "test": "ng test sample --watch=false"
   },
   "dependencies": {
