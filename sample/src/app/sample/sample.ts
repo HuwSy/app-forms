@@ -406,7 +406,7 @@ export class SampleComponent implements OnInit {
     if (this.listTitle)
       await this.loadList();
     else {
-      this.columns = this.buildColumns(fields);
+      this.columns = this.buildColumns([]);
       this.tableData = { "List items": DEMO_LIST, "Empty": [] };
     }
   }
