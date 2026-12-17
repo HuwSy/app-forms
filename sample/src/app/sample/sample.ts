@@ -399,16 +399,16 @@ export class SampleComponent implements OnInit {
     this.description =
       this.description || element.nativeElement.getAttribute("description") || "SharePoint list controls in Angular";
     this.context = this.context || element.nativeElement.getAttribute("context") || "";
-    try {
-      this.sharepoint = new SharepointChoiceUtils(this.context);
-    } catch (e) {
-      console.log(e);
-    }
+    this.sharepoint = new SharepointChoiceUtils(this.context);
   }
 
   async ngOnInit(): Promise<void> {
     if (this.listTitle)
       await this.loadList();
+    else {
+      this.columns = this.buildColumns(fields);
+      this.tableData = { "List items": DEMO_LIST, "Empty": [] };
+    }
   }
 
   async loadList(): Promise<void> {
