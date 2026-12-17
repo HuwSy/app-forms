@@ -70,13 +70,17 @@ jobs:
           cache: npm
           cache-dependency-path: sample/package-lock.json
 
-      - name: Install dependencies
+      - name: Install library dependencies
+        working-directory: sharepoint-choice
+        run: npm install --omit=dev
+
+      - name: Install sample dependencies
         working-directory: sample
-        run: npm install --install-links ; npm --prefix ../sharepoint-choice install --omit=dev
+        run: npm install --install-links
 
       - name: Build sample
         working-directory: sample
-        run: npm run build --
+        run: npm run build -- --base-href /app-forms/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
