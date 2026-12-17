@@ -94,6 +94,45 @@ const DEMO_FIELDS: SharepointChoiceList = {
   Documents: { TypeAsString: "Attachments", InternalName: "Documents", Title: "Files with metadata" },
 };
 
+const DEMO_LIST = [
+  {
+    Id: 1,
+    Title: "Dummy list item 1",
+    Created: new Date(),
+    Modified: new Date(),
+    Author: {
+      Title: "Dummy user"
+    },
+    Editor: {
+      Title: "Dummy user"
+    }
+  },
+  {
+    Id: 2,
+    Title: "Dummy list item 2",
+    Created: new Date(),
+    Modified: new Date(),
+    Author: {
+      Title: "Dummy user"
+    },
+    Editor: {
+      Title: "Dummy user"
+    }
+  },
+  {
+    Id: 3,
+    Title: "Dummy list item 3",
+    Created: new Date(),
+    Modified: new Date(),
+    Author: {
+      Title: "Dummy user"
+    },
+    Editor: {
+      Title: "Dummy user"
+    }
+  }
+];
+
 /** Initial values for the self-contained demo form. */
 function createDemoForm(): SharepointChoiceForm {
   return {
@@ -271,7 +310,7 @@ export class SampleComponent implements OnInit {
   readonly apiDataTypes = ["json", "text", "buffer", "none"] as const;
   readonly apiEnvironments = ["DEV", "SIT", "TST", "PRE", "LIVE", "LOCAL"] as const;
 
-  listTitle = "List";
+  listTitle = "";
   loading = true;
   saving = false;
   isFormVisible = false;
@@ -356,15 +395,20 @@ export class SampleComponent implements OnInit {
     this.listTitle =
       new URLSearchParams(document.location.search).get("list")?.trim() ||
       element.nativeElement.getAttribute("list")?.trim() ||
-      "List";
+      "";
     this.description =
       this.description || element.nativeElement.getAttribute("description") || "SharePoint list controls in Angular";
     this.context = this.context || element.nativeElement.getAttribute("context") || "";
-    this.sharepoint = new SharepointChoiceUtils(this.context);
+    try {
+      this.sharepoint = new SharepointChoiceUtils(this.context);
+    } catch (e) {
+      console.log(e);
+    }
   }
 
   async ngOnInit(): Promise<void> {
-    await this.loadList();
+    if (this.listTitle)
+      await this.loadList();
   }
 
   async loadList(): Promise<void> {
