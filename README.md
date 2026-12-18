@@ -1,6 +1,6 @@
 # app-forms
 
-[Demo of table/field with mock SPO](https://huwsy.github.io/app-forms/)
+[Demo](https://huwsy.github.io/app-forms/) of `<app-choice>` field and `<app-table>` datagrid components with mocked SPO.
 
 A set of simple reusable Angular controls to use within SharePoint for rapid prototyping and development in Angular (2+) within an included SPFx wrapper. This gives table controls, dynamic form fields driven off list data and type from schema and some helper utils.
 
