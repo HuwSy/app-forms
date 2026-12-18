@@ -3,11 +3,20 @@
     <div>
       <p class="Eyebrow">SharePoint Choice</p>
       <h1>{{ description }}</h1>
-      <p class="Intro">A live list dashboard and metadata-driven editor, hosted in your SharePoint site.</p>
+      <p
+        class="Intro"
+        *ngIf="spConnected">
+        A live list dashboard and metadata-driven editor, hosted in your SharePoint site.
+      </p>
+      <p
+        class="Intro"
+        *ngIf="!spConnected">
+        Offline demo mode: only seeded sample rows are shown; no SharePoint lists are available.
+      </p>
     </div>
     <div
       class="SiteContext"
-      *ngIf="context">
+      *ngIf="spConnected && context">
       <span>Connected site</span>
       <strong>{{ context }}</strong>
     </div>
@@ -16,19 +25,24 @@
   <section
     class="Toolbar"
     aria-label="List options">
-    <label for="list-title">List</label>
-    <input
-      id="list-title"
-      name="listTitle"
-      [(ngModel)]="listTitle"
-      (keyup.enter)="loadList()" />
-    <button
-      type="button"
-      class="SecondaryButton"
-      (click)="loadList()"
-      [disabled]="loading">
-      Load
-    </button>
+    <ng-container *ngIf="spConnected; else demoListLabel">
+      <label for="list-title">List</label>
+      <input
+        id="list-title"
+        name="listTitle"
+        [(ngModel)]="listTitle"
+        (keyup.enter)="loadList()" />
+      <button
+        type="button"
+        class="SecondaryButton"
+        (click)="loadList()"
+        [disabled]="loading">
+        Load
+      </button>
+    </ng-container>
+    <ng-template #demoListLabel>
+      <strong>Demo list</strong>
+    </ng-template>
     <button
       type="button"
       class="SecondaryButton"
@@ -43,9 +57,10 @@
       [disabled]="loading"
       (click)="saveInlineChanges()"
       [hidden]="!(allEditing && dirtyRowCount > 0)">
-      {{ saving ? 'Saving…' : 'Save (' + dirtyRowCount + ')' }}
+      {{ saving ? 'Saving…' : spConnected ? 'Save (' + dirtyRowCount + ')' : 'Show (' + dirtyRowCount + ')' }}
     </button>
     <button
+      *ngIf="spConnected"
       type="button"
       class="PrimaryButton"
       (click)="startNewItem()"
@@ -63,9 +78,10 @@
       type="button"
       class="SecondaryButton"
       (click)="openApiModal()">
-      MSAL API
+      Call API
     </button>
     <button
+      *ngIf="spConnected"
       type="button"
       class="SecondaryButton"
       (click)="openUtilitiesModal()">
@@ -95,15 +111,15 @@
     </div>
     <div class="SummaryCard">
       <span class="SummaryValue">{{ editableFields.length }}</span>
-      <span class="SummaryLabel">Editable fields from list schema</span>
+      <span class="SummaryLabel">{{ spConnected ? 'Editable fields from list schema' : 'Fields in demo schema' }}</span>
     </div>
     <div class="SummaryCard">
       <span class="SummaryValue">{{ selectedCount }}</span>
       <span class="SummaryLabel">Selected rows</span>
     </div>
     <div class="SummaryCard">
-      <span class="SummaryValue">{{ permissions.userId || '—' }}</span>
-      <span class="SummaryLabel">Current SharePoint user ID</span>
+      <span class="SummaryValue">{{ spConnected ? (permissions.userId || '—') : 'Offline' }}</span>
+      <span class="SummaryLabel">{{ spConnected ? 'Current SharePoint user ID' : 'SharePoint connection' }}</span>
     </div>
   </section>
 
@@ -113,7 +129,10 @@
     <div class="PanelHeading">
       <div>
         <h2>{{ listTitle }} items</h2>
-        <p>Switch views, filter by field type, pin or hide columns, select rows, export, and open item details.</p>
+        <p>
+          Switch views, filter by field type, pin or hide columns, select rows, export, and edit inline.
+          <ng-container *ngIf="!spConnected">Changes stay in this browser session and are not saved.</ng-container>
+        </p>
       </div>
       <label class="SearchBox">
         <span class="VisuallyHidden">Filter list items by title</span>
@@ -157,7 +176,7 @@
 
   <div
     class="ModalOverlay"
-    *ngIf="utilityModalVisible"
+    *ngIf="spConnected && utilityModalVisible"
     (click)="closeUtilitiesModal()">
     <section
       class="UtilityModal"
@@ -341,7 +360,7 @@
 
   <section
     class="Panel Editor"
-    *ngIf="isFormVisible">
+    *ngIf="spConnected && isFormVisible">
     <div class="PanelHeading">
       <div>
         <h2>{{ form['Id'] ? 'Edit item' : 'Create item' }}</h2>
@@ -412,7 +431,9 @@
             tabs. You can also choose a colour then open the multi-choice list (its options filter to match), or click
             the map link on the geolocation field to open Bing Maps. Attachments support drag and drop from local files,
             Outlook messages, and Teams library links, with ZIP/MSG/EML extraction enabled. The files-with-metadata
-            example shows a document-type dropdown and notes textbox as file columns.
+            example shows a document-type dropdown and notes textbox as file columns. Lookup/person searches and
+            SharePoint attachment uploads require a connected site. Pasted rich-text images remain base64 data URLs in
+            the form model; only saving them as list attachments requires SharePoint.
           </p>
         </div>
         <button
@@ -477,7 +498,7 @@
             [field]="field.key"
             [disabled]="demoRo"
             [override]="field.key === 'Title' ? demoTitleOverride : undefined"
-            [text]="field.key === 'Title' ? titleTextOptions : undefined"
+            [text]="field.key === 'Title' ? titleTextOptions : field.key === 'AutocompleteField' ? demoAutocompleteTextOptions : undefined"
             [select]="field.key === 'MultiChoiceField' ? demoMultiChoiceOptions : selectOptions"
             [file]="field.key === 'Documents' ? documentFileOptions : field.key === 'Attachments' ? fileOptions : undefined"
             (stateChange)="onDemoStateChange($event)">
@@ -495,6 +516,7 @@
           [spec]="demoFields"
           [field]="'NoteField'"
           [disabled]="demoRo"
+          [versions]="demoNoteHistory"
           (stateChange)="onDemoStateChange($event)">
         </app-choice>
       </div>
@@ -549,9 +571,12 @@
       <pre>{{ selectedRow | json }}</pre>
       <section class="History">
         <h3>Title field</h3>
-        <p>
-          The control below receives the loaded version history through its <code>versions</code> input, so changed
-          values are highlighted against the current value with per-version dates and editors.
+        <p *ngIf="spConnected">
+          The control below receives the loaded version history through its versions input, so changed values are
+          highlighted against the current value.
+        </p>
+        <p *ngIf="!spConnected">
+          This offline example uses sample versions to show how changed values are highlighted.
         </p>
         <app-choice
           [form]="selectedRow"
@@ -563,6 +588,7 @@
       </section>
       <div class="Actions">
         <button
+          *ngIf="spConnected"
           type="button"
           class="SecondaryButton"
           [disabled]="historyLoading"
@@ -576,6 +602,7 @@
           Close
         </button>
         <button
+          *ngIf="spConnected"
           type="button"
           class="PrimaryButton"
           (click)="editSelectedItem()">
@@ -585,7 +612,7 @@
       <section
         class="History"
         *ngIf="historyRequested">
-        <h3>Version history</h3>
+        <h3>{{ spConnected ? 'Version history' : 'Sample version history' }}</h3>
         <p
           class="Notice"
           role="status"
@@ -616,7 +643,7 @@
       (click)="$event.stopPropagation()">
       <div class="PanelHeading">
         <div>
-          <p class="Eyebrow">MSAL-authenticated request</p>
+          <p class="Eyebrow">{{ spConnected ? 'MSAL-authenticated request' : 'Direct API request' }}</p>
           <h2 id="api-title">Call an API</h2>
         </div>
         <button
@@ -627,11 +654,20 @@
           ×
         </button>
       </div>
-      <p class="ApiHelp">
+      <p
+        class="ApiHelp"
+        *ngIf="spConnected">
         Upload the tenancy configuration to prefill the tenant and client ID, or enter credentials and the API details
         manually. The library handles sign-in and sends the request; use an API and scope authorized for this app.
       </p>
-      <label class="ConfigUpload">
+      <p
+        class="ApiHelp"
+        *ngIf="!spConnected">
+        Use <code>callApi</code> with your own tenant, client ID, scope, and URL. No SharePoint configuration is loaded.
+      </p>
+      <label
+        class="ConfigUpload"
+        *ngIf="spConnected">
         Load JSON configuration
         <input
           type="file"
@@ -645,13 +681,17 @@
         {{ apiConfigMessage }}
       </p>
       <div class="ApiFields">
-        <label>
+        <label *ngIf="spConnected">
           API configuration
           <select
             name="apiMode"
             [(ngModel)]="apiMode">
             <option value="direct">Direct URL</option>
-            <option value="mapped">Configured endpoint</option>
+            <option
+              *ngIf="spConnected"
+              value="mapped">
+              Configured endpoint
+            </option>
           </select>
         </label>
         <label>
@@ -682,14 +722,14 @@
             [(ngModel)]="apiUrl"
             placeholder="https://api.example.com/resource" />
         </label>
-        <label *ngIf="apiMode === 'mapped'">
+        <label *ngIf="spConnected && apiMode === 'mapped'">
           Configured endpoint
           <input
             name="apiEndpoint"
             [(ngModel)]="apiEndpoint"
             placeholder="items/list" />
         </label>
-        <label *ngIf="apiMode === 'mapped'">
+        <label *ngIf="spConnected && apiMode === 'mapped'">
           Environment
           <select
             name="apiEnvironment"
@@ -697,7 +737,7 @@
             <option *ngFor="let environment of apiEnvironments">{{ environment }}</option>
           </select>
         </label>
-        <label>
+        <label *ngIf="apiMode === 'direct'">
           Method
           <select
             name="apiMethod"
@@ -746,7 +786,7 @@
           class="PrimaryButton"
           (click)="callApi()"
           [disabled]="apiLoading">
-          {{ apiLoading ? 'Calling…' : 'Sign in and call API' }}
+          {{ apiLoading ? 'Calling…' : 'Call API' }}
         </button>
       </div>
     </section>

@@ -11,7 +11,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SampleComponent } from "./sample";
 
 vi.hoisted(() => {
-  globalThis.fetch = async () => new Response(JSON.stringify({ environmentMappings: [] }), { status: 200 });
+  globalThis.fetch = async (input) => {
+    const requestUrl = input instanceof Request ? input.url : String(input);
+    if (requestUrl.includes("/_api/")) return new Response(null, { status: 404 });
+    return new Response(JSON.stringify({ environmentMappings: [] }), { status: 200 });
+  };
 });
 
 class TestChangeDetectorRef extends ChangeDetectorRef {
@@ -22,11 +26,27 @@ class TestChangeDetectorRef extends ChangeDetectorRef {
 }
 
 function createSample(attributes: Record<string, string | null> = {}): SampleComponent {
-  return new SampleComponent(
-    new ElementRef({ getAttribute: (name: string) => attributes[name] ?? null } as unknown as HTMLElement),
+  const hostAttributes: Record<string, string | null> = { context: "", ...attributes };
+  const sample = new SampleComponent(
+    new ElementRef({
+      getAttribute: (name: string) => hostAttributes[name] ?? null,
+    } as unknown as HTMLElement),
     new TestChangeDetectorRef(),
     TestBed.inject(SharepointChoiceRefresh),
   );
+  if (attributes["context"] !== "") markConnectedForTest(sample, attributes["list"]);
+  return sample;
+}
+
+function markConnectedForTest(sample: SampleComponent, list: string | null = "Demo List"): void {
+  sample.listTitle = new URLSearchParams(document.location.search).get("list")?.trim() || list?.trim() || "Demo List";
+  sample.spConnected = true;
+  setConnectionReadyForTest(sample, true);
+}
+
+function setConnectionReadyForTest(sample: SampleComponent, connected: boolean): void {
+  const sharepoint = Reflect.get(sample, "sharepoint") as SharepointChoiceUtils;
+  Object.defineProperty(sharepoint, "connectionReady", { configurable: true, value: Promise.resolve(connected) });
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -43,17 +63,209 @@ describe("SampleComponent", () => {
     }
   });
 
-  it("uses the trimmed host list attribute, then falls back to List", () => {
+  it("uses the trimmed host list attribute, then defaults to Demo List when connected", () => {
     const originalUrl = document.location.href;
     window.history.replaceState(null, "", "/");
 
     try {
       expect(createSample({ list: "  Host List  " }).listTitle).toBe("Host List");
-      expect(createSample({ list: "  " }).listTitle).toBe("List");
-      expect(createSample().listTitle).toBe("List");
+      expect(createSample({ list: "  " }).listTitle).toBe("Demo List");
+      expect(createSample().listTitle).toBe("Demo List");
     } finally {
       window.history.replaceState(null, "", originalUrl);
     }
+  });
+
+  it("uses the context host attribute when creating the SharePoint utility", () => {
+    const sample = createSample({ context: "https://contoso.sharepoint.com/sites/demo" });
+    const sharepoint = Reflect.get(sample, "sharepoint") as SharepointChoiceUtils;
+    expect(sharepoint.context).toBe("https://contoso.sharepoint.com/sites/demo");
+  });
+
+  it("loads only seeded rows in local mode and reports dirty rows without saving", async () => {
+    const sample = createSample({ context: "", list: "Actual list" });
+    const fields = vi.spyOn(SharepointChoiceUtils.prototype, "fields");
+    const permissions = vi.spyOn(SharepointChoiceUtils.prototype, "permissions");
+    const save = vi.spyOn(SharepointChoiceUtils.prototype, "save");
+
+    await sample.ngOnInit();
+
+    expect(sample.spConnected).toBe(false);
+    expect(sample.listTitle).toBe("Demo List");
+    expect(sample.tableData["List items"]).toHaveLength(4);
+    expect(sample.tableData["List items"][0]?.["ChoiceField"]).toBe("Blue");
+    expect(sample.tableData["List items"][0]?.["URLField"]).toEqual({
+      Description: "Project site",
+      Url: "https://example.com/projects/planning",
+    });
+    expect(sample.fields).toBe(sample.demoFields);
+    expect(sample.columns.find((column) => column.headerName === "Status")?.filter).toBe("none");
+    const multiChoiceColumn = sample.columns.find((column) => column.field === "MultiChoiceField");
+    expect(
+      multiChoiceColumn?.cellRenderer?.(sample.tableData["List items"][0]?.["MultiChoiceField"], sample.tableData["List items"][0]!, 0),
+    ).toBe("Blue, Amber");
+    expect(fields).not.toHaveBeenCalled();
+    expect(permissions).not.toHaveBeenCalled();
+
+    const row = sample.tableData["List items"][0]!;
+    row["Title"] = "Edited locally";
+    row._editState = {
+      complete: true,
+      dirty: true,
+      pristine: false,
+      touched: true,
+      untouched: false,
+      valid: true,
+      invalid: false,
+      pending: false,
+      disabled: false,
+      errors: {},
+      fields: {},
+    };
+    sample.onRowStateChange({
+      row,
+      tab: "List items",
+      field: "Title",
+      fieldState: {
+        dirty: true,
+        pristine: false,
+        touched: true,
+        untouched: false,
+        valid: true,
+        invalid: false,
+        pending: false,
+        disabled: false,
+        errors: {},
+      },
+      state: row._editState,
+    });
+
+    await sample.saveInlineChanges();
+
+    expect(save).not.toHaveBeenCalled();
+    expect(sample.statusMessage).toBe("1 row dirty in the local demo; nothing was saved.");
+    expect(row["Title"]).toBe("Edited locally");
+    expect(row._editState).toBeUndefined();
+    expect(sample.dirtyRowCount).toBe(0);
+  });
+
+  it("renders URL and geolocation demo cells as safe clickable links", async () => {
+    const sample = createSample({ context: "" });
+    setConnectionReadyForTest(sample, false);
+    await sample.ngOnInit();
+
+    const columns = sample.columns.flatMap((column) => (column.children?.length ? column.children : [column]));
+    const urlColumn = columns.find((column) => column.field === "URLField");
+    const mapColumn = columns.find((column) => column.field === "GeolocationField");
+    expect(urlColumn?.cellRenderer).toBeDefined();
+    expect(mapColumn?.cellRenderer).toBeDefined();
+
+    const urlLink = urlColumn?.cellRenderer?.(
+      { Description: "Project site", Url: "https://example.com/projects/planning" },
+      {},
+      0,
+    ) as HTMLAnchorElement;
+    expect(urlLink.tagName).toBe("A");
+    expect(urlLink.href).toBe("https://example.com/projects/planning");
+    expect(urlLink.textContent).toBe("Project site");
+    expect(urlLink.rel).toBe("noopener noreferrer");
+
+    const unsafeLink = urlColumn?.cellRenderer?.(
+      { Description: "Unsafe", Url: "javascript:alert(1)" },
+      {},
+      0,
+    ) as HTMLElement;
+    expect(unsafeLink.tagName).not.toBe("A");
+    expect(unsafeLink.textContent).toBe("Unsafe");
+
+    const mapLink = mapColumn?.cellRenderer?.({ Latitude: "51.5074", Longitude: "-0.1278" }, {}, 0) as HTMLAnchorElement;
+    expect(mapLink.tagName).toBe("A");
+    expect(mapLink.textContent).toBe("51.5074, -0.1278");
+    expect(new URL(mapLink.href).hostname).toBe("www.bing.com");
+    expect(new URL(mapLink.href).searchParams.get("cp")).toBe("51.5074~-0.1278");
+  });
+
+  it("renders local demo controls without list, new-item, utility, or SharePoint config actions", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SampleComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SampleComponent);
+
+    setConnectionReadyForTest(fixture.componentInstance, false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector("app-table")).not.toBeNull();
+    expect(fixture.nativeElement.querySelectorAll("app-table tbody tr")).toHaveLength(4);
+    expect(fixture.nativeElement.querySelector('[name="listTitle"]')).toBeNull();
+    expect(
+      [...fixture.nativeElement.querySelectorAll("button")].some((button) => button.textContent?.includes("+ New")),
+    ).toBe(false);
+    expect(
+      [...fixture.nativeElement.querySelectorAll("button")].some((button) => button.textContent?.includes("Utilities")),
+    ).toBe(false);
+
+    const editAllButton = [...fixture.nativeElement.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Edit all"),
+    );
+    editAllButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const dirtyRows = fixture.componentInstance.tableData["List items"]
+      .filter((row) => row._editState?.dirty)
+      .map((row) => ({
+        id: row["Id"],
+        dirtyFields: Object.entries(row._editState?.fields ?? {})
+          .filter(([, state]) => state.dirty)
+          .map(([field]) => field),
+      }));
+    expect(dirtyRows).toEqual([]);
+    expect(fixture.componentInstance.dirtyRowCount).toBe(0);
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'tbody td[data-column-field="Title"] app-choice input',
+    ) as HTMLInputElement;
+    titleInput.value = "Edited locally";
+    titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.dirtyRowCount).toBe(1);
+
+    const showButton = [...fixture.nativeElement.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Show (1)"),
+    );
+    showButton?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.dirtyRowCount).toBe(0);
+    expect(fixture.componentInstance.tableData["List items"][0]?._editState).toMatchObject({
+      dirty: false,
+      pristine: true,
+    });
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain(
+      "1 row dirty in the local demo; nothing was saved.",
+    );
+    expect(
+      [...fixture.nativeElement.querySelectorAll("button")].some((button) => button.textContent?.includes("Exit edit")),
+    ).toBe(true);
+
+    const exitEditButton = [...fixture.nativeElement.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Exit edit"),
+    );
+    exitEditButton?.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll("app-table app-choice")).toHaveLength(0);
+    expect(fixture.componentInstance.tableData["List items"][0]?._editing).toBeUndefined();
+
+    fixture.componentInstance.openApiModal();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('input[type="file"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('option[value="mapped"]')).toBeNull();
+    fixture.destroy();
   });
 
   it("opens and closes the SharePoint utilities modal", () => {
@@ -81,6 +293,38 @@ describe("SampleComponent", () => {
     await expect(opened).resolves.toBe(false);
   });
 
+  it("shows sample version history offline without SharePoint-only detail actions", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SampleComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SampleComponent);
+    setConnectionReadyForTest(fixture.componentInstance, false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const sample = fixture.componentInstance;
+    const row = sample.tableData["List items"][0]!;
+    const opened = sample.openDetails(row);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const details = fixture.nativeElement.querySelector(".DetailsModal") as HTMLElement;
+    expect(details.querySelector(".History app-choice[field='Title']")).not.toBeNull();
+    expect(details.querySelector(".History pre")?.textContent).toContain('"VersionLabel": "2.0"');
+    expect([...details.querySelectorAll("button")].some((button) => button.textContent?.includes("Edit item"))).toBe(
+      false,
+    );
+    expect(
+      [...details.querySelectorAll("button")].some((button) => button.textContent?.includes("Load version history")),
+    ).toBe(false);
+
+    sample.closeDetails();
+    await expect(opened).resolves.toBe(false);
+    fixture.destroy();
+  });
+
   it("shows the document-type dropdown and notes textbox in the demo file list", async () => {
     await TestBed.configureTestingModule({
       imports: [SampleComponent],
@@ -103,6 +347,39 @@ describe("SampleComponent", () => {
     expect(headers).toContain("Notes");
     expect(documents?.querySelector('app-choice[field="DocumentType"]')).not.toBeNull();
     expect(documents?.querySelector('app-choice[field="Notes"]')).not.toBeNull();
+    fixture.destroy();
+  });
+
+  it("uses local autocomplete suggestions and mocked rich-text history in the demo form", async () => {
+    await TestBed.configureTestingModule({
+      imports: [SampleComponent],
+      providers: [provideZonelessChangeDetection()],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(SampleComponent);
+    vi.spyOn(fixture.componentInstance, "ngOnInit").mockResolvedValue();
+    fixture.componentInstance.startDemo();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const sample = fixture.componentInstance;
+    expect(sample.demoFields["LookupField"]).toBeUndefined();
+    expect(sample.demoFields["UserField"]).toBeUndefined();
+    expect(fixture.nativeElement.querySelector('app-choice[field="LookupField"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-choice[field="UserField"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-choice[field="AutocompleteField"]')).not.toBeNull();
+    expect(await sample.demoAutocompleteTextOptions.search?.(" web ")).toEqual([
+      { Id: 2, AutocompleteField: "Website refresh" },
+    ]);
+
+    (fixture.nativeElement.querySelector("#demo-comments-tab") as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const note = fixture.nativeElement.querySelector('app-choice[field="NoteField"]') as HTMLElement;
+    expect(note.textContent).toContain("Demo Author");
+    expect([...note.querySelectorAll(".Preview")].some((preview) => preview.textContent?.includes("Draft the"))).toBe(
+      true,
+    );
     fixture.destroy();
   });
 
@@ -150,6 +427,24 @@ describe("SampleComponent", () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.demoForm["NoteField"]).toContain("Pasted comment");
+
+    const dataUrl = "data:image/png;base64,aGVsbG8=";
+    vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader) {
+      Object.defineProperty(this, "result", { configurable: true, value: dataUrl });
+      this.dispatchEvent(new ProgressEvent("load"));
+    });
+    const imageItem = {
+      kind: "file",
+      type: "image/png",
+      getAsFile: () => new File(["image"], "pasted.png", { type: "image/png" }),
+    } as DataTransferItem;
+    const imageEvent = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(imageEvent, "clipboardData", {
+      value: { items: [imageItem], getData: () => "" },
+    });
+    editor.dispatchEvent(imageEvent);
+    await vi.waitFor(() => expect(fixture.componentInstance.demoForm["NoteField"]).toContain(dataUrl));
+
     expect(titleInput.classList.contains("ng-invalid")).toBe(true);
     expect(titleInput.classList.contains("ng-touched")).toBe(true);
 
@@ -166,19 +461,17 @@ describe("SampleComponent", () => {
 
   it("searches live SharePoint titles for suggestions and tracks field feedback", async () => {
     const sample = createSample();
-    const listItems = vi
-      .spyOn(SharepointChoiceUtils.prototype, "listItems")
-      .mockResolvedValue([
-        { Id: 1, Title: "Alpha Request" },
-        { Id: 3, Title: "ALPHA Follow-up" },
-      ]);
+    const listItems = vi.spyOn(SharepointChoiceUtils.prototype, "listItems").mockResolvedValue([
+      { Id: 1, Title: "Alpha Request" },
+      { Id: 3, Title: "ALPHA Follow-up" },
+    ]);
 
     await expect(sample.titleTextOptions.search?.(" alpha ")).resolves.toEqual([
       { Id: 1, Title: "Alpha Request" },
       { Id: 3, Title: "ALPHA Follow-up" },
     ]);
     expect(listItems).toHaveBeenCalledWith(
-      "List",
+      "Demo List",
       expect.objectContaining({ select: ["Id", "Title"], filter: "substringof('alpha',Title)", pageSize: 10 }),
     );
 
@@ -213,6 +506,7 @@ describe("SampleComponent", () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(SampleComponent);
     const sample = fixture.componentInstance;
+    markConnectedForTest(sample);
     vi.spyOn(sample, "ngOnInit").mockResolvedValue();
     const versions = [
       { Title: "Example", VersionLabel: "2.0", Created: "2026-12-15T10:00:00Z", Modified: "2026-12-15T10:00:00Z" },
@@ -228,7 +522,7 @@ describe("SampleComponent", () => {
     await fixture.whenStable();
 
     const history = fixture.nativeElement.querySelector(".DetailsModal .History pre");
-    expect(loadVersions).toHaveBeenCalledWith(12, "List", sample.fields);
+    expect(loadVersions).toHaveBeenCalledWith(12, "Demo List", sample.fields);
     expect(sample.history).toEqual(versions);
     expect(history?.textContent).toContain('"VersionLabel": "2.0"');
     expect(history?.textContent).toContain('"VersionLabel": "1.0"');
@@ -242,10 +536,9 @@ describe("SampleComponent", () => {
       changeDetector,
       TestBed.inject(SharepointChoiceRefresh),
     );
+    markConnectedForTest(sample);
     sample.selectedRow = { Id: 12, Title: "Example" };
-    vi.spyOn(SharepointChoiceUtils.prototype, "version").mockResolvedValue([
-      { Title: "Example", VersionLabel: "1.0" },
-    ]);
+    vi.spyOn(SharepointChoiceUtils.prototype, "version").mockResolvedValue([{ Title: "Example", VersionLabel: "1.0" }]);
     const detectChanges = vi.spyOn(changeDetector, "detectChanges");
 
     await sample.loadHistory();
@@ -375,6 +668,7 @@ describe("SampleComponent", () => {
       providers: [provideZonelessChangeDetection()],
     }).compileComponents();
     const fixture = TestBed.createComponent(SampleComponent);
+    markConnectedForTest(fixture.componentInstance);
     vi.spyOn(fixture.componentInstance, "ngOnInit").mockResolvedValue();
     fixture.detectChanges();
     await fixture.componentInstance.loadList();
@@ -511,7 +805,7 @@ describe("SampleComponent", () => {
     expect(save).toHaveBeenCalledWith(
       { Id: 3, Title: "After", Modified: row["Modified"] },
       { Id: 3, Title: "Before", Modified: row["Modified"] },
-      "List",
+      "Demo List",
     );
     expect(save).toHaveBeenCalledTimes(1);
     expect(listItems).toHaveBeenCalledTimes(2);
@@ -566,14 +860,14 @@ describe("SampleComponent", () => {
     await sample.saveFolderItem();
     await sample.saveFolderFiles(null);
 
-    expect(getRoot).toHaveBeenCalledWith("List");
+    expect(getRoot).toHaveBeenCalledWith("Demo List");
     expect(ensurePath).toHaveBeenCalledWith("/sites/demo/Shared", 3);
     expect(getFiles).toHaveBeenCalledWith("/sites/demo/Shared", undefined);
     expect(relocateFolder).toHaveBeenCalledWith("/sites/demo/Shared", "/sites/demo/Archive");
     expect(saveFolderListItem).toHaveBeenCalledWith(
       { Title: "Sample folder item" },
       {},
-      "List",
+      "Demo List",
       "/sites/demo/Shared",
       undefined,
     );
@@ -587,6 +881,7 @@ describe("SampleComponent", () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(SampleComponent);
     const sample = fixture.componentInstance;
+    markConnectedForTest(sample);
     vi.spyOn(sample, "ngOnInit").mockResolvedValue();
     sample.utilityModalVisible = true;
     vi.spyOn(SharepointChoiceUtils.prototype, "getRoot").mockResolvedValue("/sites/demo/Shared");
