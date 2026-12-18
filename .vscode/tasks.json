@@ -49,7 +49,6 @@
     {
       "label": "start-sharepoint-sample",
       "dependsOn": [
-        "build-sharepoint-choice",
         "serve-local-apps"
       ],
       "dependsOrder": "sequence",
