@@ -130,7 +130,7 @@ Notes:
 
 - `npm start` serves the sample in development mode and compiles the library directly from `sharepoint-choice/src`; edits in either project trigger a sample rebuild without repackaging or reinstalling the library
 - The sample depends on the local library source, so no library package build or `dist` output is needed; install the library's peer dependencies so its source imports resolve
-- `npm run bundle` also builds the sample against the local library source
+- `npm run build` also builds the sample against the local library source
 - the sample app uses Angular's `@angular/build:application` builder
 - with that builder, browser assets are emitted under the `browser` output directory by default
 - `npm start` runs the HTTPS development server on `https://localhost:443`
