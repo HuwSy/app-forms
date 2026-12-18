@@ -77,7 +77,8 @@
             }
           },
           "options": {
-            "allowedHosts": ["localhost", "*.sharepoint.com"],
+            "allowedHosts": ["localhost", "*.sharepoint.com", "*.github.io"],
+            "prebundle": false,
             "headers": {
               "Access-Control-Allow-Origin": "*",
               "Access-Control-Allow-Methods": "GET, OPTIONS",
