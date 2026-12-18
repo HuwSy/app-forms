@@ -485,6 +485,10 @@ When `allowSelection` is enabled, row selections are retained while paging withi
 
 Sorting is configured independently for each tab, and multiple sort columns can be active on the same tab. Sort order is applied in the order the columns were added: the first column is the primary sort, and later columns break ties. Clicking a sortable column header adds it in ascending order; clicking it again changes it to descending, and a third click removes that column from the sort. Sort state is persisted with the table state.
 
+### Column identity and pinning
+
+Columns use `field` as their layout identity by default. Set `key` when multiple columns use the same field and need independent pinning, visibility, ordering, or width state; data reads, filtering, sorting, and editing still use `field`. Columns are pinnable by default, independently of filtering and sorting; set `pinnable: false` to disable pinning. Pinned columns dock to the left or right edge according to their original position in the visible columns.
+
 ### Inputs
 
 | Input              | Type                                               | Description                                               |
