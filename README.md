@@ -121,8 +121,8 @@ sharepoint-choice/dist/sharepoint-choice
 From `sample`:
 
 ```bash
-npm install --install-links
 npm --prefix ../sharepoint-choice install --omit=dev # only needed if npm install has not already been executed for the library
+npm install --install-links
 npm start
 ```
 
