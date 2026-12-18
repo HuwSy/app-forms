@@ -2,7 +2,11 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "./out-tsc/app",
-    "types": ["office-js"]
+    "types": ["office-js"],
+    "paths": {
+      "@angular/*": ["./node_modules/@angular/*"],
+      "sharepoint-choice": ["../sharepoint-choice/src/public-api.ts"]
+    }
   },
   "files": [
     "src/main.ts"
