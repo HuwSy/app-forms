@@ -361,7 +361,9 @@ export type SharepointChoiceHyperlinkRowHandler = (row: SharepointChoiceRow) => 
 
 export interface SharepointChoiceColumn {
   headerName?: string; // display name of the column
+  key?: string; // stable column identity for layout state; defaults to field
   field?: string; // datafield name in the data, supports dot notation for nested fields
+  pinnable?: boolean; // whether the column can be pinned; defaults to true
   className?: string; // header style class (e.g. Accent1 or TabAccent1); children inherit from their parent unless overridden
   headerTooltip?: string; // tooltip for the header
   nowrap?: boolean; // enforce nowrap in cell content

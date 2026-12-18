@@ -73,6 +73,7 @@ let SharepointChoiceTableCtor: typeof SharepointChoiceTableType;
 let SharepointChoiceComponentCtor: typeof SharepointChoiceComponentType;
 let SharepointChoiceUtilsCtor: typeof SharepointChoiceUtilsType;
 let MapErrors: typeof import("./sharepoint-choice.utils").MapErrors;
+let isRecord: typeof import("./sharepoint-choice.utils").isRecord;
 
 type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> & {
   fields(tab: string): SharepointChoiceColumn[];
@@ -85,8 +86,13 @@ type SharepointChoiceTableTestSubject = Omit<SharepointChoiceTableType, never> &
   ): void;
   filterToggle(column: SharepointChoiceColumn, event: Event): void;
   headerClick(column: SharepointChoiceColumn): void;
-  toggleColumnPin(column: SharepointChoiceColumn, event: Event): void;
-  isColumnPinned(column: SharepointChoiceColumn): boolean;
+  toggleColumnPin(
+    column: SharepointChoiceColumn,
+    event: Event,
+    visibleColumns?: SharepointChoiceColumn[],
+    parent?: SharepointChoiceColumn,
+  ): void;
+  isColumnPinned(column: SharepointChoiceColumn, parent?: SharepointChoiceColumn): boolean;
   columnToggle(column: SharepointChoiceColumn, tab: string): void;
   clearTable(event?: Event): void;
   filterDistinct(field?: string, split?: boolean): unknown[];
@@ -195,6 +201,7 @@ beforeAll(async () => {
   const utils = await import("./sharepoint-choice.utils");
   SharepointChoiceUtilsCtor = utils.SharepointChoiceUtils;
   MapErrors = utils.MapErrors;
+  isRecord = utils.isRecord;
 }, 60_000);
 
 beforeEach(() => {
@@ -649,6 +656,27 @@ describe("zoneless OnPush rendering", () => {
 
     input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     expect(states.at(-1)).toMatchObject({ touched: true, untouched: false });
+  });
+
+  it("keeps rich-text fields pristine while the editor initializes", async () => {
+    const fixture = await createFixture(SharepointChoiceComponentCtor);
+    const component = componentForTests(fixture.componentInstance);
+    const changes: SharepointChoiceChangeEvent[] = [];
+    const states: Array<SharepointChoiceFieldStateEvent["state"]> = [];
+    component.field = "Body";
+    component.form = { Body: "<p>Existing note</p>" };
+    component.spec = { Body: { TypeAsString: "Note", RichText: true } };
+    component.change.subscribe((event) => changes.push(event));
+    component.stateChange.subscribe((event) => states.push(event.state));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.form["Body"]).toBe("<p>Existing note</p>");
+    expect(changes).toHaveLength(0);
+    expect(states.at(-1)).toMatchObject({ dirty: false, pristine: true });
+    fixture.destroy();
   });
 
   it("announces table results and exposes keyboard sorting state", async () => {
@@ -1429,6 +1457,7 @@ describe("SharepointChoiceTable", () => {
       };
       recipientTable.search = {};
       recipientTable.ngOnInit();
+      recipientTable.ngAfterViewInit();
 
       expect(recipientTable.selectedTab).toBe("Archive");
       expect(recipientTable.search).toEqual({ Name: "report" });
@@ -1500,6 +1529,7 @@ describe("SharepointChoiceTable", () => {
     table.selected.subscribe(selected);
 
     table.ngOnInit();
+    table.ngAfterViewInit();
 
     expect(selected).toHaveBeenCalledWith({ data: table.allData["Records"], tab: "Records" });
   });
@@ -1634,6 +1664,22 @@ describe("SharepointChoiceTable", () => {
     expect(table.rows("Records").map((row) => row["Id"])).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it("shares filter state between columns with the same field despite distinct layout keys", () => {
+    const table = createTable();
+    const title = { field: "Title", filter: "text" as const };
+    const status = { field: "Title", key: "status", filter: "text" as const };
+    table.allData = { Records: [{ Title: "Alpha" }, { Title: "Beta" }] };
+    table.allCols = [title, status];
+    table.selectedTab = "Records";
+
+    table.filterChange(status, "contains", "alp");
+    expect(table.rows("Records").map((row) => row["Title"])).toEqual(["Alpha"]);
+
+    table.filterChange(title, "contains", "bet");
+    expect(table.rows("Records").map((row) => row["Title"])).toEqual(["Beta"]);
+    expect(table.filter["Records"]?.["Title"]?.contains).toBe("bet");
+  });
+
   it("sorts displayed rows in both directions from header clicks without mutating source data", () => {
     const table = createTable();
     table.allData = {
@@ -1715,6 +1761,342 @@ describe("SharepointChoiceTable", () => {
     restoredTable.prefix = "pinned-columns";
     restoredTable.ngOnInit();
     expect(restoredTable.pinnedColumns).toEqual({ Records: ["Status"], Archive: ["Status"] });
+  });
+
+  it("clears pinned columns and their sides from table settings reset", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.prefix = "reset-pinned-columns";
+    table.allTabs = ["Records"];
+    table.selectedTab = "Records";
+    table.allData = { Records: [] };
+    table.allCols = [{ field: "Name" }];
+    table.sort = { Records: [{ field: "Name", direction: "asc" }] };
+    table.filter = { Records: { Name: { contains: "example" } } };
+    table.columnOrder = { Records: ["Name"] };
+    table.hiddenColumns = { Records: ["Name"] };
+    table.pinnedColumns = { Records: ["Name"] };
+    table.pinnedSides = { Records: { Name: "right" } };
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('[aria-label="Open table settings"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector(".Reset") as HTMLInputElement).click();
+    fixture.detectChanges();
+
+    expect(table.sort).toEqual({});
+    expect(table.filter).toEqual({});
+    expect(table.columnOrder).toEqual({});
+    expect(table.hiddenColumns).toEqual({});
+    expect(table.pinnedColumns).toEqual({});
+    expect(table.pinnedSides).toEqual({});
+    fixture.destroy();
+  });
+
+  it("pins groups and leaves independently, rejects blocked columns, and anchors by original position", () => {
+    const table = createTable();
+    table.allTabs = ["Records"];
+    table.selectedTab = "Records";
+    const left = { field: "Left" };
+    const right = { field: "Right" };
+    const group = { headerName: "Details", children: [left, right] };
+    const blocked = { field: "Title", key: "status", pinnable: false };
+    const tail = { field: "Tail" };
+    table.allCols = [group, { field: "Middle" }, tail, blocked];
+
+    table.toggleColumnPin(group, new Event("click"), table.allCols);
+    expect(table.isColumnPinned(group)).toBe(true);
+    expect(table.isColumnPinned(left, group)).toBe(true);
+    expect(table.isColumnPinned(right, group)).toBe(true);
+
+    table.toggleColumnPin(left, new Event("click"), table.allCols, group);
+    expect(table.isColumnPinned(left, group)).toBe(false);
+    expect(table.isColumnPinned(right, group)).toBe(true);
+    expect(table.pinnedColumns["Records"]).toContain("Right");
+
+    table.toggleColumnPin(blocked, new Event("click"), table.allCols);
+    expect(table.isColumnPinned(blocked)).toBe(false);
+    expect(table.pinnedColumns["Records"]).not.toContain("status");
+
+    table.toggleColumnPin(tail, new Event("click"), table.allCols);
+    expect(table.pinnedSides["Records"]?.["Tail"]).toBe("right");
+  });
+
+  it("shows a direct pin control for pinnable groups and non-filtered columns", () => {
+    const table = createTable();
+    expect(table.showPinToggle({ headerName: "Group", children: [{ field: "Child" }] })).toBe(true);
+    expect(table.showPinToggle({ field: "NoFilter" })).toBe(true);
+    expect(table.showPinToggle({ field: "Filterable", filter: "text" })).toBe(false);
+    expect(table.showPinToggle({ field: "Blocked", pinnable: false })).toBe(false);
+  });
+
+  it("hides filter menus for columns with filtering disabled", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = {
+      Records: [{ Disabled: "standalone", GroupedDisabled: "grouped", Enabled: "filterable" }],
+    };
+    table.allCols = [
+      { field: "Disabled", filter: "none" },
+      {
+        headerName: "Group",
+        children: [{ field: "GroupedDisabled", filter: "none" }],
+      },
+      { field: "Enabled", filter: "text" },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+
+    const disabledHeaders = fixture.nativeElement.querySelectorAll(
+      'thead th[data-column-field="Disabled"], thead th[data-column-field="GroupedDisabled"]',
+    ) as NodeListOf<HTMLTableCellElement>;
+    const enabledHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="Enabled"]',
+    ) as HTMLTableCellElement;
+
+    expect(disabledHeaders).toHaveLength(2);
+    disabledHeaders.forEach((header) => {
+      expect(header.querySelector(".FilterToggle")).toBeNull();
+      expect(header.querySelector(".PinHeaderToggle")).not.toBeNull();
+    });
+    expect(enabledHeader.querySelector(".FilterToggle")).not.toBeNull();
+    fixture.destroy();
+  });
+
+  it("enters edit mode when a cell with a custom renderer is clicked", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const row: SharepointChoiceRow = { Tags: { results: ["Alpha"] } };
+    table.allData = { Records: [row] };
+    table.allCols = [
+      {
+        field: "Tags",
+        spec: { TypeAsString: "MultiChoice", Choices: ["Alpha", "Beta"] },
+        cellRenderer: () => "Alpha",
+      },
+    ];
+    table.selectedTab = "Records";
+    fixture.detectChanges();
+
+    const cell = fixture.nativeElement.querySelector('tbody td[data-column-field="Tags"]') as HTMLTableCellElement;
+    expect(cell.textContent).toContain("Alpha");
+    cell.click();
+    fixture.detectChanges();
+
+    expect(row._editing).toBe("Tags");
+    expect(cell.querySelector("app-choice")).not.toBeNull();
+
+    cell.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: document.createElement("button") }));
+    fixture.detectChanges();
+    expect(row._editing).toBeUndefined();
+    expect(cell.querySelector("app-choice")).toBeNull();
+
+    cell.click();
+    table.allEditing = true;
+    fixture.detectChanges();
+    table.allEditing = false;
+    fixture.detectChanges();
+    expect(row._editing).toBeUndefined();
+    expect(cell.querySelector("app-choice")).toBeNull();
+    fixture.destroy();
+  });
+
+  it("uses a column key instead of its field for layout identity", () => {
+    const table = createTable();
+    table.allTabs = ["Records"];
+    table.selectedTab = "Records";
+    const original = { field: "Title", headerName: "Original" };
+    const keyed = { field: "Title", key: "Status", headerName: "Status" };
+    table.allCols = [original, keyed];
+    table.columnOrder = { Records: ["Status", "Title"] };
+
+    expect(table.fields("Records")).toEqual([keyed, original]);
+
+    table.columnToggle(keyed, "Records");
+    expect(table.hiddenColumns["Records"]).toEqual(["Status"]);
+    expect(table.fields("Records")).toEqual([original]);
+
+    table.toggleColumnPin(keyed, new Event("click"), table.allCols);
+    expect(table.pinnedColumns["Records"]).toEqual(["Status"]);
+  });
+
+  it("highlights active filter and pin controls on unaccented headers", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = { Records: [{ Flag: false, Title: "Pinned" }] };
+    table.allCols = [
+      { field: "Flag", filter: "select" },
+      { field: "Title", filter: "text" },
+    ];
+    table.selectedTab = "Records";
+    table.filter = { Records: { Flag: { equals: false } } };
+    table.pinnedColumns = { Records: ["Title"] };
+    fixture.detectChanges();
+
+    const filterButton = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="Flag"] .FilterToggle',
+    ) as HTMLButtonElement;
+    const pinButton = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="Title"] .FilterToggle',
+    ) as HTMLButtonElement;
+
+    expect(filterButton.classList.contains("inuse")).toBe(true);
+    expect(pinButton.classList.contains("pinned-control")).toBe(true);
+    fixture.destroy();
+  });
+
+  it("highlights a pinned group heading without highlighting inherited child pin states", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    const group = {
+      headerName: "Dates",
+      children: [
+        { field: "Created", filter: "date" as const },
+        { field: "Modified", filter: "date" as const },
+      ],
+    };
+    table.allData = { Records: [{ Created: "2025-01-01", Modified: "2025-01-02" }] };
+    table.allCols = [group];
+    table.selectedTab = "Records";
+    table.toggleColumnPin(group, new Event("click"), table.allCols);
+    fixture.detectChanges();
+
+    const groupHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-key="group:Dates"]',
+    ) as HTMLTableCellElement;
+    const childHeaders = fixture.nativeElement.querySelectorAll(
+      'thead th[data-column-field="Created"], thead th[data-column-field="Modified"]',
+    ) as NodeListOf<HTMLTableCellElement>;
+
+    expect(groupHeader.querySelector(".PinHeaderToggle")?.getAttribute("aria-pressed")).toBe("true");
+    expect(childHeaders).toHaveLength(2);
+    childHeaders.forEach((header) => {
+      expect(header.classList.contains("pinned")).toBe(true);
+      expect(header.querySelector(".FilterToggle")?.classList.contains("pinned-control")).toBe(false);
+    });
+    fixture.destroy();
+  });
+
+  it("raises an open filter above pinned header cells", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = { Records: [{ First: "A", Second: "B", Third: "C" }] };
+    table.allCols = [
+      { field: "First", filter: "text" },
+      { field: "Second", filter: "text" },
+      { field: "Third", filter: "text" },
+    ];
+    table.selectedTab = "Records";
+    table.pinnedColumns = { Records: ["First", "Second"] };
+    table.pinnedSides = { Records: { First: "left", Second: "left" } };
+    fixture.detectChanges();
+
+    const secondHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="Second"]',
+    ) as HTMLTableCellElement;
+    const thirdHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="Third"]',
+    ) as HTMLTableCellElement;
+    expect(secondHeader.style.zIndex).toBe("13");
+
+    (thirdHeader.querySelector(".FilterToggle") as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(thirdHeader.style.zIndex).toBe("20");
+    expect(thirdHeader.querySelector(".options")).not.toBeNull();
+    fixture.destroy();
+  });
+
+  it("resets the scroll wrapper to its top-left when table inputs update", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = { Records: [] };
+    table.allCols = [{ field: "Value" }];
+    fixture.detectChanges();
+
+    const wrapper = fixture.nativeElement.querySelector(".table-wrapper") as HTMLElement;
+    wrapper.scrollLeft = 120;
+    wrapper.scrollTop = 80;
+    table.allCols = [{ field: "Updated" }];
+
+    expect(wrapper.scrollLeft).toBe(0);
+    expect(wrapper.scrollTop).toBe(0);
+    fixture.destroy();
+  });
+
+  it("keeps pinned columns docked to their assigned horizontal edges", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = { Records: [{ Start: "A", Middle: "B", End: "C" }] };
+    table.allCols = [
+      { field: "Start", width: 50 },
+      { field: "Middle", width: 100 },
+      { field: "End", width: 70 },
+    ];
+    table.selectedTab = "Records";
+    table.pinnedColumns = { Records: ["Start", "End"] };
+    table.pinnedSides = { Records: { Start: "left", End: "right" } };
+    fixture.detectChanges();
+
+    const leftHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="Start"]',
+    ) as HTMLTableCellElement;
+    const rightHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="End"]',
+    ) as HTMLTableCellElement;
+    const leftCell = fixture.nativeElement.querySelector(
+      'tbody td[data-column-field="Start"]',
+    ) as HTMLTableCellElement;
+    const rightCell = fixture.nativeElement.querySelector(
+      'tbody td[data-column-field="End"]',
+    ) as HTMLTableCellElement;
+
+    expect(leftHeader.style.left).toBe("0px");
+    expect(leftHeader.style.right).toBe("70px");
+    expect(rightHeader.style.right).toBe("0px");
+    expect(rightHeader.style.left).toBe("50px");
+    expect(leftCell.classList.contains("pinned")).toBe(true);
+    expect(rightCell.classList.contains("pinned")).toBe(true);
+
+    const wrapper = fixture.nativeElement.querySelector(".table-wrapper") as HTMLElement;
+    wrapper.scrollLeft = 120;
+    expect(leftHeader.style.left).toBe("0px");
+    expect(leftHeader.style.right).toBe("70px");
+    expect(rightHeader.style.right).toBe("0px");
+    expect(rightHeader.style.left).toBe("50px");
+    fixture.destroy();
+  });
+
+  it("keeps pinned leaf headers above row-spanning sibling headers", async () => {
+    const fixture = await createFixture(SharepointChoiceTableCtor);
+    const table = fixture.componentInstance;
+    table.allData = { Records: [{ Id: 1, Title: "Alpha", BooleanField: true }] };
+    table.allCols = [
+      {
+        headerName: "Item",
+        children: [
+          { field: "Id", headerName: "ID" },
+          { field: "Title", headerName: "Title" },
+        ],
+      },
+      { field: "BooleanField", headerName: "Boolean" },
+    ];
+    table.selectedTab = "Records";
+    table.pinnedColumns = { Records: ["Id"] };
+    fixture.detectChanges();
+
+    const pinnedHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="Id"]',
+    ) as HTMLTableCellElement;
+    const spanningHeader = fixture.nativeElement.querySelector(
+      'thead th[data-column-field="BooleanField"]',
+    ) as HTMLTableCellElement;
+    expect(pinnedHeader.classList.contains("pinned")).toBe(true);
+    expect(spanningHeader.classList.contains("rowspan-header")).toBe(true);
+    expect(spanningHeader.rowSpan).toBe(2);
+    expect(pinnedHeader.style.zIndex).toBe("13");
+    expect(spanningHeader.style.zIndex).toBe("1");
+    fixture.destroy();
   });
 
   it("clears sorting and filters while retaining search and column layout", () => {
@@ -2404,6 +2786,59 @@ describe("SharepointChoiceComponent", () => {
 });
 
 describe("SharepointChoiceUtils", () => {
+  it("keeps context-free helpers usable without probing SharePoint", async () => {
+    const contextWindow = window as typeof window & {
+      _spPageContextInfo?: { webAbsoluteUrl: string };
+    };
+    const previousContext = contextWindow._spPageContextInfo;
+    delete contextWindow._spPageContextInfo;
+    const testDocument = Object.create(document) as Document;
+    Object.defineProperty(testDocument, "location", {
+      configurable: true,
+      value: {
+        href: "http://localhost/?name=Local+Demo",
+        origin: "http://localhost",
+        search: "?name=Local+Demo",
+      },
+    });
+    vi.stubGlobal("document", testDocument);
+
+    try {
+      const utils = new SharepointChoiceUtilsCtor();
+
+      await expect(utils.connectionReady).resolves.toBe(false);
+      expect(mockWeb).not.toHaveBeenCalled();
+      expect(utils.param("name")).toBe("Local Demo");
+      expect(isRecord({ value: 1 })).toBe(true);
+      expect(MapErrors(new Error("Local utility error"))).toContain("Local utility error");
+    } finally {
+      if (previousContext) contextWindow._spPageContextInfo = previousContext;
+      else delete contextWindow._spPageContextInfo;
+    }
+  });
+
+  it("treats a failed SharePoint web probe as disconnected", async () => {
+    const contextWindow = window as typeof window & {
+      _spPageContextInfo?: { webAbsoluteUrl: string };
+    };
+    const previousContext = contextWindow._spPageContextInfo;
+    delete contextWindow._spPageContextInfo;
+    mockWeb.mockImplementation(() => {
+      throw new Error("SharePoint unavailable");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const utils = new SharepointChoiceUtilsCtor("https://example.test/sites/demo");
+
+      await expect(utils.connectionReady).resolves.toBe(false);
+      expect(contextWindow._spPageContextInfo).toBe(previousContext);
+    } finally {
+      if (previousContext) contextWindow._spPageContextInfo = previousContext;
+      else delete contextWindow._spPageContextInfo;
+    }
+  });
+
   it("applies list query options while collecting every page", async () => {
     const utils = createUtils();
     const firstPage = [{ Id: 1 }];

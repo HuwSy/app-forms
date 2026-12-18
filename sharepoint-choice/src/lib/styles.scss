@@ -106,6 +106,8 @@ $tab-accent-palette: (
   ),
 );
 
+$default-active-control: map.get($tab-accent-palette, TabAccent2);
+
 /* Start SharePoint overrides */
 div[data-automation-id="pageHeader"],
 div#spCommandBar,
@@ -227,6 +229,7 @@ a.fc-event {
   }
 
   .FilterToggle,
+  .PinHeaderToggle,
   .RowSelection,
   .SuggestionCancel,
   .HelpToggle,
@@ -253,12 +256,37 @@ a.fc-event {
     vertical-align: middle;
   }
 
-  .FilterToggle:hover,
+  .PinHeaderToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1;
+    vertical-align: middle;
+  }
+
+  .PinHeaderToggle:hover:not([aria-pressed="true"]) {
+    background: transparent;
+    color: inherit;
+  }
+
+  .FilterToggle:hover:not(.inuse):not(.pinned-control),
   .HelpToggle:hover,
   .RowSelection:hover,
   .SortByDate:hover {
     background: transparent;
     color: inherit;
+  }
+
+  .FilterToggle.inuse,
+  .FilterToggle.pinned-control,
+  .PinHeaderToggle[aria-pressed="true"] {
+    background-color: #b5cbe0;
+    color: map.get($default-active-control, color);
+    border-radius: 50%;
   }
 
   .HelpToggle {
@@ -268,6 +296,7 @@ a.fc-event {
   }
 
   .FilterToggle:focus-visible,
+  .PinHeaderToggle:focus-visible,
   .RowSelection:focus-visible,
   .SuggestionCancel:focus-visible,
   .HelpToggle:focus-visible,
@@ -722,12 +751,14 @@ a.fc-event {
       will-change: transform;
 
       tr:first-child {
-        position: inherit;
+        position: static;
+        z-index: auto;
         height: 56px;
       }
 
       tr:last-child {
-        position: inherit;
+        position: static;
+        z-index: auto;
       }
 
       th {
@@ -835,7 +866,6 @@ a.fc-event {
 
       th.pinned {
         position: sticky;
-        z-index: 11;
       }
 
       th[data-selection-column] {
@@ -854,12 +884,28 @@ a.fc-event {
           background-color: map.get($definition, background);
           color: map.get($definition, color);
         }
+
+        th.#{$accent} .FilterToggle.inuse,
+        th.#{$accent} .FilterToggle.pinned-control,
+        th.#{$accent} .PinHeaderToggle[aria-pressed="true"] {
+          background-color: map.get($definition, color);
+          color: map.get($definition, background);
+          border-radius: 50%;
+        }
       }
 
       @each $tab-accent, $definition in $tab-accent-palette {
         th.#{$tab-accent} {
           background-color: map.get($definition, background);
           color: map.get($definition, color);
+        }
+
+        th.#{$tab-accent} .FilterToggle.inuse,
+        th.#{$tab-accent} .FilterToggle.pinned-control,
+        th.#{$tab-accent} .PinHeaderToggle[aria-pressed="true"] {
+          background-color: map.get($definition, color);
+          color: map.get($definition, background);
+          border-radius: 50%;
         }
       }
 

@@ -455,9 +455,9 @@
               @if (!append) {
                 <ngx-editor
                   [editor]="editor"
-                  [(ngModel)]="form[field]"
+                  [ngModel]="form[field]"
                   placeholder="{{ title || internal }}..."
-                  (ngModelChange)="changed()"
+                  (ngModelChange)="changedRichText($event)"
                   name="SharepointChoice{{ prefix }}{{ field }}"
                   [attr.aria-label]="title || internal"
                   [required]="req"

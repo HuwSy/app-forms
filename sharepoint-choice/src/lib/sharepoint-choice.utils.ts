@@ -453,6 +453,9 @@ export class SharepointChoiceUtils {
   /** Normalized absolute URL of the SharePoint web used by this instance. */
   public readonly context: string;
 
+  /** Resolves to true only after the SharePoint web endpoint responds successfully. */
+  public readonly connectionReady: Promise<boolean>;
+
   /** PnP SharePoint client configured for {@link context}. */
   public sp: SPFI;
 
@@ -480,10 +483,13 @@ export class SharepointChoiceUtils {
 
     this.sp = spfi().using(SPBrowser({ baseUrl: this.context }));
 
-    // Best effort for consumers that may use classic context later; this is not a readiness signal.
-    void this.mockClassicContext(!!context).catch((error: unknown) => {
-      console.error("SharepointChoiceUtils.mockClassicContext initialization error", error);
-    });
+    this.connectionReady = this.mockClassicContext(!!context).then(
+      () => true,
+      (error: unknown) => {
+        console.error("SharepointChoiceUtils.mockClassicContext initialization error", error);
+        return false;
+      },
+    );
 
     this.watermark();
   }
@@ -506,6 +512,8 @@ export class SharepointChoiceUtils {
    * @param overwrite Replaces an existing web URL when a context was explicitly supplied.
    */
   private async mockClassicContext(overwrite: boolean = false) {
+    // drop out early if no SP
+    const web = await this.sp.web();
     const pageContextWindow = window as SharePointChoiceWindow;
     // no classic sp context then mock one up, or if a sprecific context passed in then overwrite if different
     if (
@@ -517,7 +525,6 @@ export class SharepointChoiceUtils {
       };
     // no user in context
     if (!pageContextWindow._spPageContextInfo.userLoginName) {
-      const web = await this.sp.web();
       const currentUser = await this.sp.web.currentUser();
       pageContextWindow._spPageContextInfo = {
         userLoginName: currentUser.LoginName,

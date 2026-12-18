@@ -1240,6 +1240,13 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.chRef.markForCheck();
   }
 
+  /** Applies rich-text editor updates without treating its initial model echo as an edit. */
+  private changedRichText(value: string): void {
+    if (this.form[this.field] === value) return;
+    this.form[this.field] = value;
+    this.changed();
+  }
+
   /** Toggles the clicked multi-choice option and emits an updated results collection. */
   private changedM(event: Event): void {
     event.stopPropagation();

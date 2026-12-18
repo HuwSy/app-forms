@@ -99,7 +99,12 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             (click)="filterToggle(col, $event)"
             aria-label="Filter by selection"
             [attr.aria-expanded]="!!col._filtervisible"
-            [ngClass]="{'inuse': filter.equals || filter.greater || filter.less || filter.contains}">
+            [ngClass]="{
+              'inuse': (filter.equals !== null && filter.equals !== undefined && filter.equals !== '') ||
+                (filter.greater !== null && filter.greater !== undefined) ||
+                (filter.less !== null && filter.less !== undefined) ||
+                (filter.contains !== null && filter.contains !== undefined && filter.contains !== '')
+            }">
             &#9776;
           </button>
           @if (col._filtervisible) {
@@ -129,51 +134,71 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           </div>
           }
         </th>
-        } @for (col of columns; track col.field || col.headerName || $index; let colIndex = $index) { @let filter =
-        filterContains(col.field); @let name = niceName(col);
+        } @for (col of columns; track col.key || col.field || col.headerName || $index; let colIndex = $index) { @let
+        filter = filterContains(col.field); @let name = niceName(col);
         <th
           [attr.scope]="col.children?.length ? 'colgroup' : 'col'"
           [style.minWidth.px]="col.width"
           [style.left.px]="pinnedLeft(col, columns)"
+          [style.right.px]="pinnedRight(col, columns)"
           [attr.data-column-field]="col.field"
+          [attr.data-column-key]="columnKey(col)"
           [title]="col.headerTooltip || col.headerName || ''"
           [ngClass]="headerClasses(col)"
           [draggable]="isReorderable(col)"
           (click)="headerClick(col)"
           [attr.tabindex]="col.sortable !== false ? 0 : null"
           [attr.aria-sort]="sortContains(col.field, 'asc') ? 'ascending' : sortContains(col.field, 'desc') ? 'descending' : 'none'"
+          [style.zIndex]="col._filtervisible ? 20 : isColumnPinned(col) ? 13 : (col.children?.length || 1) == 1 ? 1 : null"
           (keydown)="headerKeydown($event, col)"
           (dragstart)="dragStart($event, col)"
           (dragover)="dragOver($event, col)"
           (drop)="dragDrop($event, col)"
           (dragend)="dragEnd()"
           [colSpan]="col.children?.length || 1"
-          [rowSpan]="(col.children?.length || 1) == 1 ? 2 : 1">
+          [rowSpan]="(col.children?.length || 1) == 1 ? 2 : 1"
+          [class.rowspan-header]="(col.children?.length || 1) == 1">
           {{name}} @if (sortContains(col.field, 'desc')) {
           <i aria-hidden="true">&uarr;</i>
           } @if (sortContains(col.field, 'asc')) {
           <i aria-hidden="true">&darr;</i>
-          } @if (col.filter) {
+          } @if (showPinToggle(col)) {
+          <button
+            type="button"
+            class="PinHeaderToggle"
+            [attr.aria-label]="isColumnPinned(col) ? 'Unpin ' + name : 'Pin ' + name"
+            [attr.aria-pressed]="isColumnPinned(col)"
+            [title]="isColumnPinned(col) ? 'Unpin ' + name : 'Pin ' + name"
+            (click)="toggleColumnPin(col, $event, columns)">
+            &#128204;
+          </button>
+          } @if (col.filter && col.filter !== 'none') {
           <button
             type="button"
             class="FilterToggle"
             (click)="filterToggle(col, $event)"
             [attr.aria-label]="'Filter by ' + name"
             [attr.aria-expanded]="!!col._filtervisible"
-            [ngClass]="{'inuse': filter.equals || filter.greater || filter.less || filter.contains}">
+            [ngClass]="{
+              'inuse': (filter.equals !== null && filter.equals !== undefined && filter.equals !== '') ||
+                (filter.greater !== null && filter.greater !== undefined) ||
+                (filter.less !== null && filter.less !== undefined) ||
+                (filter.contains !== null && filter.contains !== undefined && filter.contains !== ''),
+              'pinned-control': isColumnPinned(col)
+            }">
             &#9776;
           </button>
           @if (col._filtervisible) {
           <div class="options">
             <div class="FilterActions">
-              @if (!col.children?.length) {
+              @if (isColumnPinnable(col)) {
               <button
                 type="button"
                 class="PinToggle"
                 [attr.aria-label]="isColumnPinned(col) ? 'Unpin column' : 'Pin column'"
                 [attr.aria-pressed]="isColumnPinned(col)"
                 [title]="isColumnPinned(col) ? 'Unpin column' : 'Pin column'"
-                (click)="toggleColumnPin(col, $event)">
+                (click)="toggleColumnPin(col, $event, columns)">
                 &#128204;
               </button>
               }
@@ -304,14 +329,17 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         }
       </tr>
       <tr>
-        @for (parent of columns; track parent.field || parent.headerName || $index) { @if (parent.children?.length || 1
-        > 1) { @for (col of parent.children; track col.field || col.headerName || $index; let colIndex = $index) { @let
-        filter = filterContains(col.field); @let name = niceName(col);
+        @for (parent of columns; track parent.key || parent.field || parent.headerName || $index) { @if
+        (parent.children?.length || 1 > 1) { @for (col of parent.children; track col.key || col.field || col.headerName
+        || $index; let colIndex = $index) { @let filter = filterContains(col.field); @let name = niceName(col);
         <th
           scope="col"
           [style.minWidth.px]="col.width"
-          [style.left.px]="pinnedLeft(col, columns)"
+          [style.left.px]="pinnedLeft(col, columns, parent)"
+          [style.right.px]="pinnedRight(col, columns, parent)"
+          [style.zIndex]="col._filtervisible ? 20 : isColumnPinned(col, parent) ? 13 : null"
           [attr.data-column-field]="col.field"
+          [attr.data-column-key]="columnKey(col)"
           [title]="col.headerTooltip || col.headerName || ''"
           [ngClass]="headerClasses(col, parent)"
           [draggable]="isReorderable(col)"
@@ -327,28 +355,46 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
           <i aria-hidden="true">&uarr;</i>
           } @if (sortContains(col.field, 'asc')) {
           <i aria-hidden="true">&darr;</i>
-          } @if (col.filter) {
+          } @if (showPinToggle(col)) {
+          <button
+            type="button"
+            class="PinHeaderToggle"
+            [attr.aria-label]="isColumnPinned(col, parent) ? 'Unpin ' + name : 'Pin ' + name"
+            [attr.aria-pressed]="isColumnPinned(col, parent)"
+            [title]="isColumnPinned(col, parent) ? 'Unpin ' + name : 'Pin ' + name"
+            (click)="toggleColumnPin(col, $event, columns, parent)">
+            &#128204;
+          </button>
+          } @if (col.filter && col.filter !== 'none') {
           <button
             type="button"
             class="FilterToggle"
             (click)="filterToggle(col, $event)"
             [attr.aria-label]="'Filter by ' + name"
             [attr.aria-expanded]="!!col._filtervisible"
-            [ngClass]="{'inuse': filter.equals || filter.greater || filter.less || filter.contains}">
+            [ngClass]="{
+              'inuse': (filter.equals !== null && filter.equals !== undefined && filter.equals !== '') ||
+                (filter.greater !== null && filter.greater !== undefined) ||
+                (filter.less !== null && filter.less !== undefined) ||
+                (filter.contains !== null && filter.contains !== undefined && filter.contains !== ''),
+              'pinned-control': isColumnPinned(col)
+            }">
             &#9776;
           </button>
           @if (col._filtervisible) {
           <div class="options">
             <div class="FilterActions">
+              @if (isColumnPinnable(col)) {
               <button
                 type="button"
                 class="PinToggle"
-                [attr.aria-label]="isColumnPinned(col) ? 'Unpin column' : 'Pin column'"
-                [attr.aria-pressed]="isColumnPinned(col)"
-                [title]="isColumnPinned(col) ? 'Unpin column' : 'Pin column'"
-                (click)="toggleColumnPin(col, $event)">
+                [attr.aria-label]="isColumnPinned(col, parent) ? 'Unpin column' : 'Pin column'"
+                [attr.aria-pressed]="isColumnPinned(col, parent)"
+                [title]="isColumnPinned(col, parent) ? 'Unpin column' : 'Pin column'"
+                (click)="toggleColumnPin(col, $event, columns, parent)">
                 &#128204;
               </button>
+              }
               <button
                 type="button"
                 class="FilterClose"
@@ -525,20 +571,23 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
             ☐
           </button>
         </td>
-        } } @for (col of columns; track col.field || col.headerName || $index; let colIndex = $index) { @if
-        (col.children?.length || 1 > 1) { @for (child of col.children; track child.field || child.headerName || $index;
-        let childIndex = $index) { @let value = fieldValue(row, child.field); @let pointer = beingObserved(child); @let
-        hl = pointer ? undefined : hlRow; @let type = getCellType(child, value);
+        } } @for (col of columns; track col.key || col.field || col.headerName || $index; let colIndex = $index) { @if
+        (col.children?.length || 1 > 1) { @for (child of col.children; track child.key || child.field ||
+        child.headerName || $index; let childIndex = $index) { @let value = fieldValue(row, child.field); @let pointer =
+        beingObserved(child); @let hl = pointer ? undefined : hlRow; @let type = getCellType(child, value);
         <td
           [title]="invalidFieldMessage(row, child.field) || value || ''"
-          [style.left.px]="pinnedLeft(child, columns)"
+          [style.left.px]="pinnedLeft(child, columns, col)"
+          [style.right.px]="pinnedRight(child, columns, col)"
           [attr.data-column-field]="child.field"
+          [attr.data-column-key]="columnKey(child)"
           [attr.aria-invalid]="invalidFieldMessage(row, child.field) ? 'true' : null"
-          [class.pinned]="isColumnPinned(child)"
+          [class.pinned]="isColumnPinned(child, col)"
           [class.invalid-field]="invalidFieldMessage(row, child.field)"
           [class.paste-invalid]="hasPasteError(row, child.field)"
           [ngClass]="{'pointer': pointer, 'nowrap': child.nowrap, 'editable': child.spec && child.field, 'center': child.center || (type == 'date' && child.center !== false) || (type == 'number' && child.center !== false) || (type == 'boolean' && child.center !== false)}"
           (click)="handleCellClick(child, row, $event)"
+          (focusout)="handleCellFocusOut(row, $event)"
           (input)="handleCellEdit(child.field, row)"
           (change)="handleCellEdit(child.field, row)"
           (paste)="handleCellPaste(child, row, $event)"
@@ -586,13 +635,16 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         <td
           [title]="invalidFieldMessage(row, col.field) || value || ''"
           [style.left.px]="pinnedLeft(col, columns)"
+          [style.right.px]="pinnedRight(col, columns)"
           [attr.data-column-field]="col.field"
+          [attr.data-column-key]="columnKey(col)"
           [attr.aria-invalid]="invalidFieldMessage(row, col.field) ? 'true' : null"
           [class.pinned]="isColumnPinned(col)"
           [class.invalid-field]="invalidFieldMessage(row, col.field)"
           [class.paste-invalid]="hasPasteError(row, col.field)"
           [ngClass]="{'pointer': pointer, 'nowrap': col.nowrap, 'editable': col.spec && col.field, 'center': col.center || (type == 'date' && col.center !== false) || (type == 'number' && col.center !== false) || (type == 'boolean' && col.center !== false)}"
           (click)="handleCellClick(col, row, $event)"
+          (focusout)="handleCellFocusOut(row, $event)"
           (input)="handleCellEdit(col.field, row)"
           (change)="handleCellEdit(col.field, row)"
           (paste)="handleCellPaste(col, row, $event)"
@@ -737,7 +789,11 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
     <h4>Configure which columns are visible in each tab</h4>
     <table class="table">
       <tr>
-        <th scope="col">Column</th>
+        <th
+          scope="col"
+          style="width: 0">
+          Column
+        </th>
         <th
           scope="col"
           [style.backgroundColor]="'#d5d5d5'">
@@ -751,10 +807,14 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         </th>
         }
       </tr>
-      @for (heading of allCols; track heading.field || heading.headerName || $index; let colIndex = $index) { @if
-      (heading.children) {
+      @for (heading of allCols; track heading.key || heading.field || heading.headerName || $index; let colIndex =
+      $index) { @if (heading.children) {
       <tr>
-        <th scope="row">{{niceName(heading)}}</th>
+        <td
+          scope="row"
+          style="white-space: nowrap">
+          {{niceName(heading)}}
+        </td>
         <td>
           <input
             type="checkbox"
@@ -774,14 +834,14 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
         </td>
         }
       </tr>
-      @for (child of heading.children; track child.field || child.headerName || $index; let childIndex = $index) { @if
-      (child.field) {
+      @for (child of heading.children; track child.key || child.field || child.headerName || $index; let childIndex =
+      $index) { @if (child.field) {
       <tr>
-        <th
+        <td
           scope="row"
-          style="text-align: right">
+          style="text-align: right; white-space: nowrap">
           {{niceName(child)}}
-        </th>
+        </td>
         <td>
           <input
             type="checkbox"
@@ -807,7 +867,11 @@ currentPage = currentPageRows(currentRows); @let maxpage = ceil(currentRows.leng
       </tr>
       } } } @else if (heading.field) {
       <tr>
-        <th scope="row">{{niceName(heading)}}</th>
+        <td
+          scope="row"
+          style="white-space: nowrap">
+          {{niceName(heading)}}
+        </td>
         <td>
           <input
             type="checkbox"
