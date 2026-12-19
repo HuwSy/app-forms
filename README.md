@@ -42,7 +42,7 @@ Exports:
 Public API entry point:
 
 ```text
-sharepoint-choice/src/public-api.ts
+src/public-api.ts
 ```
 
 ### `sample`
@@ -103,7 +103,7 @@ npm install @angular/cli@22
 
 ### Build the library
 
-From `sharepoint-choice`:
+From the repository root:
 
 ```bash
 npm install
@@ -113,7 +113,7 @@ npm run build
 This packages the library to:
 
 ```text
-sharepoint-choice/dist/sharepoint-choice
+dist/sharepoint-choice
 ```
 
 ### Build the sample app
@@ -121,14 +121,14 @@ sharepoint-choice/dist/sharepoint-choice
 From `sample`:
 
 ```bash
-npm --prefix ../sharepoint-choice install --omit=dev # only needed if npm install has not already been executed for the library
+npm --prefix .. install --omit=dev # only needed if npm install has not already been executed for the library
 npm install --install-links
 npm start
 ```
 
 Notes:
 
-- `npm start` serves the sample in development mode and compiles the library directly from `sharepoint-choice/src`; edits in either project trigger a sample rebuild without repackaging or reinstalling the library
+- `npm start` serves the sample in development mode and compiles the library directly from `../src`; edits in either project trigger a sample rebuild without repackaging or reinstalling the library
 - The sample depends on the local library source, so no library package build or `dist` output is needed; install the library's peer dependencies so its source imports resolve
 - `npm run build` also builds the sample against the local library source
 - the sample app uses Angular's `@angular/build:application` builder
@@ -221,7 +221,7 @@ The sample app uses Angular's application builder, so the correct wrapper settin
 
 ### Recommended deployment flow
 
-1. Build the library in `sharepoint-choice`.
+1. Build the library from the repository root.
 2. Build the sample app in `sample`.
 3. Upload the emitted browser assets to a SharePoint document library folder.
 4. Add the `Angular Wrapper` web part to a page.
