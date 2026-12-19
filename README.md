@@ -2,6 +2,8 @@
 
 [Demo](https://huwsy.github.io/app-forms/) of `<app-choice>` field and `<app-table>` datagrid components with mocked SPO.
 
+Installable via `npm install github:HuwSy/app-forms`
+
 A set of simple reusable Angular controls to use within SharePoint for rapid prototyping and development in Angular (2+) within an included SPFx wrapper. This gives table controls, dynamic form fields driven off list data and type from schema and some helper utils.
 
 This repository contains three main related pieces:
@@ -38,12 +40,6 @@ Exports:
 - `SharepointChoiceLogging`
 - `SharepointChoiceRefresh`
 - shared models and interfaces
-
-Public API entry point:
-
-```text
-src/public-api.ts
-```
 
 ### `sample`
 
@@ -91,14 +87,14 @@ This is an SPFx web part named `Angular Wrapper`. It loads client-side assets fr
 
 ### Prerequisites
 
-- Node.js compatible with the package being built
+- Node.js
 - npm
-- Angular CLI 22 for the Angular library and sample app
+- Angular CLI 22
 
 Install Angular CLI locally where needed:
 
 ```bash
-npm install @angular/cli@22
+npm install @angular/cli@22 @angular/build@22
 ```
 
 ### Build the library
@@ -110,10 +106,10 @@ npm install
 npm run build
 ```
 
-This packages the library to:
+Run the unit tests from the repository root:
 
-```text
-dist/sharepoint-choice
+```bash
+npm test
 ```
 
 ### Build the sample app
@@ -134,7 +130,6 @@ Notes:
 - the sample app uses Angular's `@angular/build:application` builder
 - with that builder, browser assets are emitted under the `browser` output directory by default
 - `npm start` runs the HTTPS development server on `https://localhost:443`
-- the sample opens the SharePoint list named `List` by default; enter another list title in the page or use `?list=YourList`
 
 Run the sample unit tests from `sample`:
 
@@ -153,12 +148,6 @@ or those values can be entered manually along with the scope, URL, method, respo
 also offers the library's configured-endpoint `msalApi` path for environment-specific API mappings. API calls require
 an app registration and delegated permissions authorized for the current host.
 
-Given the current `sample/angular.json`, the bundled browser assets are expected under:
-
-```text
-sample/dist/sample/browser
-```
-
 ### Local HTTPS for SharePoint-hosted debugging
 
 The SharePoint page loads the sample's JavaScript and CSS from localhost, so the sample dev server must use HTTPS. Generate and trust a local development certificate:
@@ -170,8 +159,8 @@ office-addin-dev-certs install --days 3650
 
 Place the generated certificate and key at the paths configured for the sample app:
 
-- `../localhost.crt`
-- `../localhost.key`
+- `../../localhost.crt`
+- `../../localhost.key`
 
 These local certificate files are not checked into the repository.
 
