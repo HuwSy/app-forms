@@ -5,7 +5,7 @@
     "types": ["office-js"],
     "paths": {
       "@angular/*": ["./node_modules/@angular/*"],
-      "sharepoint-choice": ["../sharepoint-choice/src/public-api.ts"]
+      "sharepoint-choice": ["../src/public-api.ts"]
     }
   },
   "files": [

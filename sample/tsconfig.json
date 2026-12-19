@@ -16,7 +16,7 @@
     "esModuleInterop": true,
     "importHelpers": true,
     "paths": {
-      "sharepoint-choice": ["../sharepoint-choice/src/public-api.ts"]
+      "sharepoint-choice": ["../src/public-api.ts"]
     },
     "target": "ESNext",
     "module": "ESNext",

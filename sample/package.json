@@ -1,6 +1,6 @@
 {
   "name": "sample",
-  "version": "0.0.8",
+  "version": "0.1.0",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
@@ -8,7 +8,7 @@
     "test": "ng test sample --watch=false"
   },
   "dependencies": {
-    "sharepoint-choice": "file:../sharepoint-choice"
+    "sharepoint-choice": "file:.."
   },
   "devDependencies": {
     "@angular/build": "^22",

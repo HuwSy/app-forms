@@ -28,7 +28,7 @@
                 "input": "public"
               }
             ],
-            "styles": ["src/styles.scss", "../sharepoint-choice/src/lib/styles.scss"],
+            "styles": ["src/styles.scss", "../src/lib/styles.scss"],
             "scripts": []
           },
           "configurations": {
