@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "sharepoint-choice/package.json"
+      - "package.json"
   workflow_dispatch:
 
 permissions:
@@ -47,9 +47,9 @@ jobs:
             exit 0
           fi
 
-          old_version=$(git show "$before:sharepoint-choice/package.json" 2>/dev/null \
+          old_version=$(git show "$before:package.json" 2>/dev/null \
             | node -pe "JSON.parse(require('fs').readFileSync(0, 'utf8')).version" || true)
-          new_version=$(node -pe "require('./sharepoint-choice/package.json').version")
+          new_version=$(node -pe "require('./package.json').version")
 
           echo "Previous version: $old_version"
           echo "Current version:  $new_version"
@@ -74,7 +74,6 @@ jobs:
           node-version: 24
 
       - name: Install library dependencies
-        working-directory: sharepoint-choice
         run: npm install --omit=dev
 
       - name: Install sample dependencies
