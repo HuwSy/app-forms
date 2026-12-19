@@ -2,12 +2,6 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "build-sharepoint-choice",
-      "type": "npm",
-      "script": "build",
-      "path": "sharepoint-choice"
-    },
-    {
       "label": "serve-angular-sample",
       "type": "npm",
       "script": "start",
