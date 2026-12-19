@@ -1,12 +1,12 @@
 {
   "name": "sharepoint-choice",
-  "version": "22.3.35",
+  "version": "22.3.36",
   "description": "SharePoint driven multi choice and form fields",
   "scripts": {
     "ng": "ng",
     "build": "ng build sharepoint-choice",
     "test": "ng test sharepoint-choice --watch=false",
-    "prepare": "npm run build"
+    "prepare": "npm run build && node -e \"require('node:fs').cpSync('dist/sharepoint-choice','.',{recursive:true,force:true})\""
   },
   "exports": {
     ".": "./src/public-api.ts"
