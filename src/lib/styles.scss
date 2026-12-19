@@ -1,1 +1,1626 @@
+@use "sass:map";
 
+$accent-palette: (
+  Accent1: (
+    background: #ed8727,
+    color: black,
+  ),
+  Accent2: (
+    background: #20476b,
+    color: white,
+  ),
+  Accent3: (
+    background: #089cb0,
+    color: white,
+  ),
+  Accent4: (
+    background: #676769,
+    color: white,
+  ),
+  Accent5: (
+    background: #fdb914,
+    color: black,
+  ),
+  Accent6: (
+    background: #9cc1e6,
+    color: black,
+  ),
+  Accent7: (
+    background: #20476b,
+    color: white,
+  ),
+  Accent8: (
+    background: #4795cb,
+    color: white,
+  ),
+  Accent9: (
+    background: #e99923,
+    color: black,
+  ),
+  Accent0: (
+    background: #556b82,
+    color: white,
+  ),
+);
+
+$tab-accent-palette: (
+  TabAccent1: (
+    accent: Accent1,
+    background: #fdf0e4,
+    border: #ed8727,
+    color: #70400f,
+  ),
+  TabAccent2: (
+    accent: Accent2,
+    background: #eaf0f5,
+    border: #9cc1e6,
+    color: #20476b,
+  ),
+  TabAccent3: (
+    accent: Accent3,
+    background: #e5f4f5,
+    border: #089cb0,
+    color: #075967,
+  ),
+  TabAccent4: (
+    accent: Accent4,
+    background: #f0f0f0,
+    border: #a5a5a6,
+    color: #414142,
+  ),
+  TabAccent5: (
+    accent: Accent5,
+    background: #fff8e5,
+    border: #fdb914,
+    color: #765400,
+  ),
+  TabAccent6: (
+    accent: Accent6,
+    background: #f3f7fb,
+    border: #9cc1e6,
+    color: #385b7e,
+  ),
+  TabAccent7: (
+    accent: Accent7,
+    background: #eaf0f5,
+    border: #9cc1e6,
+    color: #20476b,
+  ),
+  TabAccent8: (
+    accent: Accent8,
+    background: #eaf3f9,
+    border: #4795cb,
+    color: #235a7f,
+  ),
+  TabAccent9: (
+    accent: Accent9,
+    background: #fdf3e3,
+    border: #e99923,
+    color: #70450f,
+  ),
+  TabAccent0: (
+    accent: Accent0,
+    background: #edf0f3,
+    border: #aab4bf,
+    color: #33404e,
+  ),
+);
+
+$default-active-control: map.get($tab-accent-palette, TabAccent2);
+
+/* Start SharePoint overrides */
+div[data-automation-id="pageHeader"],
+div#spCommandBar,
+div[data-automation-id="webPartError"] {
+  display: none;
+}
+
+div[data-automation-id="CanvasControl"] {
+  margin-top: 0 !important;
+}
+
+[data-automation-id="CanvasZone-SectionContainer"] {
+  max-width: 100vw !important;
+}
+
+[data-is-scrollable="true"] {
+  max-width: 98% !important;
+}
+
+@media (max-width: 768px) {
+  #s4-workspace {
+    width: auto !important;
+  }
+
+  #contentBox {
+    margin: 0;
+    min-width: 0;
+  }
+
+  section.mainContent,
+  div.CanvasZone {
+    margin: 0;
+    padding: 0 !important;
+  }
+
+  div[data-sp-feature-tag="PageTitle web part (Banner)"] div {
+    min-height: 0;
+    padding: 0;
+    font-size: 24px !important;
+  }
+
+  #SuiteNavWrapper,
+  #sideNavBox,
+  #s4-titlerow,
+  #s4-ribbonrow,
+  #suiteBarDelta #suiteBarTop > * > * {
+    display: none !important;
+  }
+}
+
+@media (max-width: 400px) {
+  #spSiteHeader,
+  #sp-appBar,
+  div[data-sp-feature-tag="PageTitle web part (Banner)"] {
+    display: none !important;
+  }
+
+  .spAppAndPropertyPanelContainer {
+    padding-bottom: 0 !important;
+  }
+}
+/* End SharePoint overrides */
+
+/* Start Mobile width/hides */
+.mobile {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .desktop {
+    display: none;
+  }
+
+  .mobile {
+    display: block;
+  }
+}
+
+/* End Mobile width/hides */
+
+/* Start FullCalendar overrides */
+a.fc-event {
+  padding: 3px;
+}
+
+/* End FullCalendar overrides */
+
+/* Start Environment watermark */
+[ng-version]::before {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform: rotate(-45deg);
+  font-size: 64px;
+  padding: 45vh 0;
+  color: #eee;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+[ng-version] > * {
+  position: relative;
+}
+
+/* End Environment watermark */
+
+/* Start App styles */
+[ng-version] {
+  .sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+  }
+
+  .FilterToggle,
+  .PinHeaderToggle,
+  .RowSelection,
+  .SuggestionCancel,
+  .HelpToggle,
+  .SortByDate {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .FilterToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1;
+    vertical-align: middle;
+  }
+
+  .PinHeaderToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1;
+    vertical-align: middle;
+  }
+
+  .PinHeaderToggle:hover:not([aria-pressed="true"]) {
+    background: transparent;
+    color: inherit;
+  }
+
+  .FilterToggle:hover:not(.inuse):not(.pinned-control),
+  .HelpToggle:hover,
+  .RowSelection:hover,
+  .SortByDate:hover {
+    background: transparent;
+    color: inherit;
+  }
+
+  .FilterToggle.inuse,
+  .FilterToggle.pinned-control,
+  .PinHeaderToggle[aria-pressed="true"] {
+    background-color: #b5cbe0;
+    color: map.get($default-active-control, color);
+    border-radius: 50%;
+  }
+
+  .HelpToggle {
+    margin-left: 4px;
+    padding: 0 2px;
+    vertical-align: baseline;
+  }
+
+  .FilterToggle:focus-visible,
+  .PinHeaderToggle:focus-visible,
+  .RowSelection:focus-visible,
+  .SuggestionCancel:focus-visible,
+  .HelpToggle:focus-visible,
+  .SortByDate:focus-visible,
+  .FileAction:focus-visible,
+  .FileLink:focus-visible,
+  .TableActions button:focus-visible,
+  .Modal .Close:focus-visible,
+  .people > span > button:focus-visible {
+    outline: 3px solid #005a9e;
+    outline-offset: 2px;
+  }
+
+  .SuggestionCancel {
+    display: block;
+    margin-left: auto;
+    padding: 8px;
+    text-align: right;
+  }
+
+  .RowSelection {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    padding: 0;
+    line-height: 1;
+  }
+
+  .SortByDate {
+    padding: 0;
+    text-align: left;
+  }
+
+  .FileAction {
+    padding: 2px 4px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    box-shadow: none;
+    border-radius: 0;
+  }
+
+  .FileAction:hover {
+    background: transparent;
+  }
+
+  .FileLink {
+    padding: 0;
+    border: 0;
+    margin: 0;
+    background: transparent;
+    color: #20476b;
+    font: inherit;
+    text-decoration: underline;
+    box-shadow: none;
+    cursor: pointer;
+    border-radius: 0;
+  }
+
+  .FileLink:hover {
+    background: transparent;
+    color: #16314a;
+  }
+
+  .people > span > button {
+    margin-left: 4px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    line-height: 1;
+    vertical-align: middle;
+    box-shadow: none;
+  }
+
+  .people > span > button:hover {
+    background: transparent;
+    color: inherit;
+  }
+
+  h3 {
+    clear: both;
+  }
+
+  input,
+  select,
+  textarea {
+    height: 34px;
+    font-size: 14px;
+    border-width: 0 0 1px 0;
+    border-color: rgba(0, 0, 0, 0.87);
+    border-style: solid;
+    border-radius: 0;
+    box-sizing: border-box;
+    background-color: transparent;
+    font-family: inherit;
+  }
+
+  select.multismall {
+    height: 100px !important;
+  }
+
+  select.multilarge {
+    height: 200px !important;
+  }
+
+  textarea {
+    height: 150px;
+  }
+
+  input[type="radio"],
+  input[type="checkbox"] {
+    height: 16px !important;
+    width: 16px !important;
+    min-height: 0 !important;
+  }
+
+  input:hover,
+  select:hover,
+  textarea:hover,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    border-bottom-width: 2px;
+    border-color: #12283c;
+    outline: inherit;
+  }
+
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    border-bottom-style: dotted;
+  }
+
+  .choice > i {
+    margin-left: 4px;
+  }
+
+  .ng-invalid.ng-touched {
+    border-bottom-color: red !important;
+  }
+
+  app-choice {
+    width: 100%;
+    display: inline-block;
+    vertical-align: top;
+  }
+  app-choice[hidden] {
+    display: none;
+  }
+
+  .choice {
+    margin: 12px 0 0 0;
+    position: relative;
+
+    span {
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      max-width: 100%;
+      display: inline-block;
+    }
+
+    span[hidden] {
+      display: none !important;
+    }
+
+    label {
+      font-size: 12px;
+    }
+
+    input,
+    select,
+    textarea {
+      width: 100%;
+    }
+
+    div {
+      padding-top: 6px;
+      position: relative;
+
+      label {
+        display: block;
+        margin-right: 15px;
+      }
+
+      label.radio {
+        display: inline-block;
+      }
+      label[hidden],
+      label.radio[hidden] {
+        display: none;
+      }
+
+      .choice > span {
+        border: 0 !important;
+        padding: 0 !important;
+      }
+    }
+
+    div.Preview {
+      max-height: 500px;
+      overflow: auto;
+      position: relative;
+
+      img {
+        max-width: 100%;
+        box-sizing: border-box;
+      }
+    }
+
+    div.Boolean {
+      padding: 0px;
+      float: left;
+    }
+
+    .people > span {
+      display: inline-block;
+      padding: 4px;
+      border: 1px solid #eee;
+    }
+    .people > span[hidden] {
+      display: none;
+    }
+
+    button {
+      font-size: 11px;
+    }
+
+    ul {
+      padding-left: 20px;
+      list-style: none;
+
+      li {
+        padding: 4px;
+
+        a,
+        span {
+          font-size: smaller;
+          vertical-align: bottom;
+        }
+      }
+    }
+  }
+
+  .Tabs li > button {
+    display: block;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: none;
+  }
+
+  .Tabs li > button:hover {
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
+  }
+
+  li > button:focus-visible,
+  .FilterToggle:focus-visible,
+  .RowSelection:focus-visible {
+    outline: 3px solid #005a9e;
+    outline-offset: 2px;
+  }
+
+  ul.versions {
+    font-size: small;
+    max-height: 24px;
+    overflow: hidden;
+    cursor: pointer;
+
+    li.current {
+      font-weight: bold;
+    }
+
+    li:last-child {
+      border-bottom: 1px dashed gray;
+    }
+  }
+
+  ul.versions:hover {
+    max-height: 200px;
+    overflow: auto;
+  }
+
+  .AutoComplete,
+  .ToolTip {
+    position: absolute !important;
+    z-index: 10000;
+    background: white;
+    padding: 4px;
+    border: 1px solid #ddd;
+  }
+
+  .ToolTip {
+    box-shadow: 2px 2px 2px #ddd;
+    max-width: 350px;
+    top: 20px;
+    left: 20px;
+  }
+
+  .AutoComplete {
+    box-shadow: 0 2px 7px rgba(0, 0, 0, 0.2);
+    width: 350px;
+    top: 0;
+    border-radius: 0 0 4px 4px;
+
+    ul {
+      padding: 0;
+      margin: 0;
+      list-style: none;
+
+      li {
+        padding: 8px;
+        cursor: pointer;
+      }
+
+      li:hover {
+        background-color: rgba(0, 0, 0, 0.04);
+      }
+    }
+  }
+
+  .MaxLength {
+    font-size: 10px;
+    color: navy;
+  }
+
+  .FilesOver {
+    animation: shake 0.82s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+    animation-iteration-count: infinite;
+    box-shadow: rgba(0, 0, 0, 0.16) 0px 1px 4px;
+
+    @keyframes shake {
+      10%,
+      90% {
+        transform: translate3d(-1px, 0, 0);
+      }
+
+      20%,
+      80% {
+        transform: translate3d(2px, 0, 0);
+      }
+
+      30%,
+      50%,
+      70% {
+        transform: translate3d(-4px, 0, 0);
+      }
+
+      40%,
+      60% {
+        transform: translate3d(4px, 0, 0);
+      }
+    }
+  }
+
+  .noTitle {
+    margin: 0;
+
+    > span:not(.sr-only) {
+      display: none;
+    }
+
+    > div {
+      padding-top: 0;
+    }
+  }
+
+  .table-wrapper {
+    overflow: auto;
+    position: relative;
+    max-width: 100%;
+    /* Performance optimizations for large tables */
+    contain: layout style;
+    transform: translateZ(0); /* Force GPU acceleration */
+    will-change: scroll-position;
+  }
+
+  .table,
+  .files {
+    border: none;
+    width: 100%;
+    border-spacing: 0;
+
+    tr:nth-child(even) {
+      background-color: #e6e6e6;
+    }
+
+    tr:hover {
+      background-color: #ddd !important;
+    }
+
+    tr {
+      th {
+        font-weight: bold;
+        background-color: #f7f7f7;
+        vertical-align: top;
+        padding: 7px 10px;
+      }
+
+      td {
+        padding: 7px 10px;
+      }
+
+      .Tasks {
+        a {
+          text-decoration: none;
+          font-size: 22px;
+        }
+      }
+    }
+
+    tr:first-child {
+      position: sticky;
+      top: 0;
+      z-index: 9;
+    }
+
+    tr:last-child {
+      position: sticky;
+      bottom: 0px;
+    }
+  }
+
+  .table {
+    thead {
+      position: sticky;
+      top: 0;
+      z-index: 9;
+
+      background-color: #ddd;
+      /* Optimize header rendering */
+      will-change: transform;
+
+      tr:first-child {
+        position: static;
+        z-index: auto;
+        height: 56px;
+      }
+
+      tr:last-child {
+        position: static;
+        z-index: auto;
+      }
+
+      th {
+        padding: 4px 25px 4px 8px;
+        vertical-align: middle;
+        border-width: 0 1px;
+        border-style: dotted;
+        border-color: #bbb;
+        min-width: 35px;
+        font-weight: normal;
+        white-space: nowrap;
+        position: relative;
+        user-select: none;
+        transition: width 1s ease-in-out;
+        cursor: default;
+        box-sizing: border-box;
+
+        i {
+          position: absolute;
+          right: 16px;
+          color: black;
+          cursor: pointer;
+        }
+
+        i:last-of-type {
+          right: 10px;
+        }
+
+        i.inuse {
+          color: darkorange;
+        }
+
+        .options {
+          min-width: 100px;
+          position: absolute;
+          background: white;
+          border: 1px solid black;
+          padding: 4px;
+          z-index: 10;
+          margin-top: 10px;
+          left: 0;
+          border-radius: 2px;
+          box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.2);
+
+          * {
+            width: 100%;
+            box-sizing: border-box;
+          }
+
+          button {
+            margin: auto;
+          }
+
+          .FilterActions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            margin-bottom: 4px;
+          }
+
+          .PinToggle {
+            display: block;
+            width: 28px;
+            min-width: 28px;
+            height: 28px;
+            padding: 2px;
+            margin: 0;
+            border-radius: 50%;
+            font-size: 16px;
+            line-height: 1;
+          }
+
+          .PinToggle[aria-pressed="true"] {
+            background-color: #20476b;
+            color: white;
+          }
+
+          .FilterClose {
+            display: block;
+            width: 28px;
+            min-width: 28px;
+            height: 28px;
+            padding: 2px;
+            margin: 0 0 0 auto;
+            font-size: 16px;
+            line-height: 1;
+          }
+        }
+
+        .resize {
+          position: absolute;
+          right: 0;
+          top: 0;
+          width: 10px;
+          height: 100%;
+          cursor: ew-resize;
+          z-index: 9;
+        }
+      }
+
+      th.pointer {
+        cursor: pointer;
+      }
+
+      th.pinned {
+        position: sticky;
+      }
+
+      th[data-selection-column] {
+        position: sticky;
+        left: 0;
+        z-index: 12;
+        background-color: #f7f7f7;
+      }
+
+      th.reorderable {
+        cursor: grab;
+      }
+
+      @each $accent, $definition in $accent-palette {
+        th.#{$accent} {
+          background-color: map.get($definition, background);
+          color: map.get($definition, color);
+        }
+
+        th.#{$accent} .FilterToggle.inuse,
+        th.#{$accent} .FilterToggle.pinned-control,
+        th.#{$accent} .PinHeaderToggle[aria-pressed="true"] {
+          background-color: map.get($definition, color);
+          color: map.get($definition, background);
+          border-radius: 50%;
+        }
+      }
+
+      @each $tab-accent, $definition in $tab-accent-palette {
+        th.#{$tab-accent} {
+          background-color: map.get($definition, background);
+          color: map.get($definition, color);
+        }
+
+        th.#{$tab-accent} .FilterToggle.inuse,
+        th.#{$tab-accent} .FilterToggle.pinned-control,
+        th.#{$tab-accent} .PinHeaderToggle[aria-pressed="true"] {
+          background-color: map.get($definition, color);
+          color: map.get($definition, background);
+          border-radius: 50%;
+        }
+      }
+
+      tr:first-child th[rowSpan="2"] {
+        border-bottom: 1px dotted #bbb;
+      }
+
+      tr:last-child th {
+        border-bottom: 1px dotted #bbb;
+      }
+    }
+
+    tbody {
+      tr:first-child {
+        position: inherit;
+      }
+
+      tr:last-child {
+        position: inherit;
+      }
+
+      tr:nth-child(even) {
+        background-color: transparent;
+      }
+
+      tr:hover {
+        background-color: #ddd !important;
+      }
+
+      tr.selected {
+        background-color: rgba(1, 1, 1, 0.1);
+      }
+
+      tr.dirty {
+        background-color: rgba(253, 185, 20, 0.2) !important;
+      }
+
+      tr.dirty:hover {
+        background-color: rgba(253, 185, 20, 0.35) !important;
+      }
+
+      tr.dirty.invalid {
+        background-color: rgba(255, 128, 0, 0.24) !important;
+      }
+
+      tr.dirty.invalid:hover {
+        background-color: rgba(255, 128, 0, 0.4) !important;
+      }
+
+      td.pinned {
+        position: sticky;
+        z-index: 1;
+        background-color: white;
+      }
+
+      td[data-selection-column] {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        background-color: white;
+      }
+
+      tr:hover td.pinned,
+      tr:hover td[data-selection-column] {
+        background-color: #ddd !important;
+      }
+
+      tr.selected td.pinned,
+      tr.selected td[data-selection-column] {
+        background-color: rgba(1, 1, 1, 0.1);
+      }
+
+      tr.dirty td.pinned,
+      tr.dirty td[data-selection-column] {
+        background-color: rgba(253, 185, 20, 0.2) !important;
+      }
+
+      tr.dirty:hover td.pinned,
+      tr.dirty:hover td[data-selection-column] {
+        background-color: rgba(253, 185, 20, 0.35) !important;
+      }
+
+      tr.dirty.invalid td.pinned,
+      tr.dirty.invalid td[data-selection-column] {
+        background-color: rgba(255, 128, 0, 0.24) !important;
+      }
+
+      tr.dirty.invalid:hover td.pinned,
+      tr.dirty.invalid:hover td[data-selection-column] {
+        background-color: rgba(255, 128, 0, 0.4) !important;
+      }
+
+      tr.loading {
+        opacity: 0.5;
+        pointer-events: none;
+      }
+
+      td {
+        padding: 4px;
+        border-bottom: 1px dotted #bbb;
+        transition: width 1s ease-in-out;
+
+        a {
+          text-decoration: none;
+          color: inherit;
+        }
+      }
+
+      td.invalid-field,
+      td.paste-invalid {
+        box-shadow: inset 0 0 0 2px #c00;
+      }
+
+      td.pointer {
+        cursor: pointer;
+      }
+
+      td.fs20 {
+        font-size: 20px;
+      }
+
+      td.center {
+        text-align: center;
+      }
+
+      td.nowrap {
+        white-space: nowrap;
+      }
+
+      td:first-child {
+        border-right: 1px dotted #bbb;
+      }
+
+      tr.loading td {
+        position: relative;
+        height: 100px;
+        border-right: 0;
+      }
+    }
+
+    tfoot {
+      tr:first-child {
+        position: inherit;
+      }
+
+      tr:last-child {
+        position: inherit;
+      }
+
+      th,
+      td {
+        transition: width 1s ease-in-out;
+      }
+
+      tr:hover {
+        background-color: transparent !important;
+      }
+
+      position: sticky;
+      bottom: 0px;
+      z-index: -1;
+    }
+  }
+
+  .files {
+    margin-top: 20px;
+
+    tr {
+      th {
+        white-space: nowrap;
+      }
+
+      td:first-child,
+      td:last-child {
+        width: 0;
+        white-space: nowrap;
+      }
+
+      td {
+        vertical-align: bottom;
+      }
+    }
+  }
+
+  .files > div {
+    padding: 8px;
+  }
+
+  .files > div:nth-child(even) {
+    background: #e6e6e6;
+  }
+
+  .hideDetails label {
+    position: absolute;
+    top: -15px;
+    color: #666;
+    font-size: smaller;
+  }
+
+  .Tabs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid #20476b;
+    margin-top: 12px;
+    position: relative;
+    clear: both;
+    min-height: 20px;
+
+    li {
+      color: #20476b;
+      display: inline-block;
+      padding: 7px 10px;
+      border: 1px solid #20476b;
+      border-radius: 4px 4px 0 0;
+      margin-left: 0;
+      cursor: pointer;
+
+      position: relative;
+      overflow: hidden;
+      height: 54px;
+      margin-bottom: -6px;
+      box-sizing: border-box;
+
+      .count {
+        position: absolute;
+        bottom: 2px;
+        right: 4px;
+        font-size: small;
+      }
+    }
+
+    li[hidden] {
+      display: none;
+    }
+
+    li.Active,
+    li:hover {
+      background-color: #16314a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+      color: white;
+      border-bottom: 1px solid white;
+    }
+
+    @each $tab-accent, $definition in $tab-accent-palette {
+      $accent-colors: map.get($accent-palette, map.get($definition, accent));
+
+      li.#{$tab-accent} {
+        background-color: map.get($definition, background);
+        border-color: map.get($definition, border);
+        color: map.get($definition, color);
+      }
+
+      li.Active.#{$tab-accent},
+      li.#{$tab-accent}:hover {
+        background-color: map.get($accent-colors, background);
+        border-color: map.get($accent-colors, background);
+        color: map.get($accent-colors, color);
+      }
+    }
+
+    @each $accent, $accent-definition in $accent-palette {
+      $tab-accent-definition: map.get($tab-accent-palette, "Tab#{$accent}");
+
+      li.#{$accent} {
+        background-color: map.get($accent-definition, background);
+        border-color: map.get($accent-definition, background);
+        color: map.get($accent-definition, color);
+      }
+
+      li.Active.#{$accent},
+      li.#{$accent}:hover {
+        background-color: map.get($tab-accent-definition, background);
+        border-color: map.get($tab-accent-definition, border);
+        color: map.get($tab-accent-definition, color);
+      }
+    }
+
+    .Edit {
+      height: 32px;
+    }
+
+    div {
+      transition: opacity 0.15s linear;
+    }
+  }
+
+  .TableToolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+  }
+
+  .TableToolbar > .Tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .TableActions {
+    position: static;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0;
+
+    .Clear,
+    .Share {
+      height: 32px;
+      margin: 1px 0 0;
+      padding: 0 10px;
+      border: 1px solid #20476b;
+      border-radius: 4px;
+      background: white;
+      color: #20476b;
+      cursor: pointer;
+      box-shadow: none;
+    }
+
+    .Clear:hover:not(:disabled),
+    .Share:hover:not(:disabled) {
+      background-color: #16314a;
+      color: white;
+    }
+
+    .Clear:disabled,
+    .Share:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+
+    .Export {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 32px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      box-shadow: none;
+    }
+
+    .Export:hover {
+      background: transparent;
+      color: inherit;
+    }
+  }
+
+  .Tabs li.Edit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .Tabs li.Edit:hover {
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
+  }
+
+  .Tabs li.Edit > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+
+  .Histories {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid #20476b;
+    position: relative;
+
+    li {
+      float: right;
+      color: #20476b;
+      padding: 7px 10px;
+      border: 1px solid #20476b;
+      cursor: pointer;
+    }
+
+    li[hidden] {
+      display: none;
+    }
+
+    li.Active,
+    li:hover {
+      background-color: #16314a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+      color: white;
+      border: 1px solid #20476b;
+    }
+  }
+
+  .Tasks {
+    list-style: none;
+    padding: 0 8px 8px;
+    position: sticky;
+    top: 0;
+    background: white;
+    z-index: 3;
+    margin: 0;
+    max-height: 46px;
+    overflow: hidden;
+    transition: max-height 1s;
+
+    li {
+      color: #20476b;
+      display: inline-block;
+      padding: 10px;
+      border: 1px solid #20476b;
+      border-radius: 4px 0 0 4px;
+      position: relative;
+      height: 20px;
+      margin: 2px 1px 2px 18px;
+      opacity: 0.5;
+      max-width: 0;
+      transition: max-width 1s;
+
+      div {
+        overflow: hidden;
+        white-space: nowrap;
+      }
+    }
+
+    li.Open,
+    li:hover {
+      max-width: 350px;
+    }
+
+    li[hidden] {
+      display: none;
+    }
+
+    li:first-child {
+      margin-left: 0;
+    }
+
+    li:last-child {
+      border-radius: 4px;
+    }
+
+    li:after {
+      content: "";
+      position: absolute;
+      height: 0;
+      width: 0;
+      left: 100%;
+      top: -1px;
+      border: 21px solid transparent;
+      border-left: 21px solid #20476b;
+    }
+
+    li:last-child:after {
+      border: none !important;
+    }
+
+    li.Enabled {
+      opacity: 1;
+    }
+
+    li.Enabled.Active,
+    li.Enabled:hover {
+      background-color: #16314a;
+      color: white;
+      cursor: pointer;
+    }
+
+    li.Enabled.Active:after,
+    li.Enabled:hover:after {
+      border-left-color: #16314a;
+    }
+  }
+
+  .Tasks:hover {
+    max-height: 360px;
+  }
+
+  .Actions {
+    margin: 12px 0;
+    padding: 8px;
+    position: sticky;
+    bottom: 0;
+    background: white;
+    z-index: 4;
+    margin: 8px 0 60px 0;
+
+    .right {
+      float: right;
+      max-width: 65%;
+      text-align: right;
+    }
+
+    a {
+      color: #20476b;
+      padding: 7px 10px;
+      border-radius: 4px;
+      margin: 0 2px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+      text-decoration: none;
+      cursor: default;
+      white-space: nowrap;
+    }
+
+    a:hover {
+      background-color: #16314a;
+      color: white;
+    }
+  }
+
+  .Required {
+    color: red;
+    margin-left: 4px;
+    position: absolute;
+  }
+
+  .Alert {
+    p {
+      text-align: center;
+      padding: 8px;
+      border-radius: 4px;
+      font-weight: bold;
+      border: 1px solid #bbb;
+    }
+
+    .Warning {
+      background: orange;
+      color: white;
+    }
+
+    .Error {
+      background: orangered;
+      color: white;
+    }
+  }
+
+  @keyframes spinner {
+    0% {
+      transform: translate3d(-50%, -50%, 0) rotate(0deg);
+    }
+
+    100% {
+      transform: translate3d(-50%, -50%, 0) rotate(360deg);
+    }
+  }
+
+  .spin::before {
+    animation: 1.5s linear infinite spinner;
+    animation-play-state: inherit;
+    border: solid 5px #cfd0d1;
+    border-bottom-color: #ed8727;
+    border-radius: 50%;
+    content: "";
+    height: 40px;
+    width: 40px;
+    position: absolute;
+    top: 10%;
+    left: 10%;
+    transform: translate3d(-50%, -50%, 0);
+    will-change: transform;
+  }
+
+  .Tabs .spin::before {
+    height: 20px;
+    width: 20px;
+    top: 16px;
+    left: 16px;
+  }
+
+  .button,
+  button {
+    color: #20476b;
+    padding: 7px 10px;
+    border: 1px solid #20476b;
+    background-color: transparent;
+    box-shadow: none;
+    font-size: 14px;
+    border-radius: 4px;
+    margin: 0 4px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+    cursor: pointer;
+  }
+
+  a.primary,
+  .button.primary,
+  button.primary,
+  .primary {
+    background-color: #20476b;
+    color: #fff;
+  }
+
+  .button:hover,
+  button:hover {
+    background-color: #16314a;
+    color: white;
+  }
+
+  a.primary:hover,
+  .button.primary:hover,
+  button.primary:hover,
+  .primary:hover {
+    color: #fff;
+    background-color: #16314a;
+  }
+
+  .button:disabled,
+  button:disabled {
+    border-color: #ddd;
+    color: #ddd !important;
+    background-color: transparent !important;
+    box-shadow: none;
+  }
+
+  .Overlay {
+    position: fixed;
+    top: 0px;
+    left: 0px;
+    bottom: 0px;
+    right: 0px;
+    z-index: 10000;
+    background: rgba(0, 0, 0, 0.6);
+
+    .Modal,
+    .Saving {
+      background: white;
+      border-radius: 4px;
+      position: relative;
+      padding: 30px;
+      box-shadow: 8px 8px #555;
+    }
+
+    .Saving {
+      margin: auto;
+      width: 200px;
+      top: 40%;
+      text-align: center;
+    }
+
+    .Modal {
+      margin: 10vh auto;
+      overflow-x: auto;
+
+      max-height: 75vh;
+      min-width: 300px;
+      width: 80vw;
+      max-width: 1000px;
+
+      .Reset {
+        position: absolute;
+        right: 50px;
+      }
+
+      .Close {
+        float: right;
+        margin: 0;
+        padding: 2px 6px;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: inherit;
+        box-shadow: none;
+        cursor: pointer;
+
+        * {
+          font-weight: bold;
+        }
+      }
+
+      .Close:hover {
+        background: transparent;
+        color: inherit;
+      }
+
+      .Actions {
+        * {
+          text-align: right;
+        }
+      }
+
+      .Buttons {
+        * {
+          display: inline-block;
+          margin: 16px 4px;
+          padding: 8px;
+          border: 1px solid #ddd;
+          border-radius: 4px;
+        }
+        *[hidden] {
+          display: none;
+        }
+      }
+    }
+  }
+
+  @each $accent, $colors in $accent-palette {
+    .#{$accent} {
+      background-color: map.get($colors, background);
+      color: map.get($colors, color);
+    }
+  }
+}
+
+/* End Component and app styles */
