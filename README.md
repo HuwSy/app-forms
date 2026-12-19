@@ -2,7 +2,7 @@
 
 [Demo](https://huwsy.github.io/app-forms/) of `<app-choice>` field and `<app-table>` datagrid components with mocked SPO.
 
-Installable via `npm install github:HuwSy/app-forms`
+Installable via `npm install --allow-git=root github:HuwSy/app-forms`
 
 A set of simple reusable Angular controls to use within SharePoint for rapid prototyping and development in Angular (2+) within an included SPFx wrapper. This gives table controls, dynamic form fields driven off list data and type from schema and some helper utils.
 
