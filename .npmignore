@@ -5,6 +5,7 @@
 package-lock.json
 .vscode/
 .github/
+azure-pipelines.*
 /.sass-cache
 npm-debug.log
 /typings
