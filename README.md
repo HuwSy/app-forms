@@ -72,7 +72,11 @@ refresh.refresh({ form, spec: fields, field: "Title" });
 
 Its `changes$` observable also exposes the underlying `SharepointChoiceEvent` stream. `SharepointChoiceLogging`
 implements Angular's `ErrorHandler`, logs errors locally, and sends configured error records to Grafana when endpoints
-are configured.
+are configured. Errors thrown by `callApi`/`msalApi`, `data`, `listItems`, `save`, `saveFolderListItem`, and `saveFiles`
+carry a non-enumerable `requestContext` with the method, target, status, and attempted payload. Aggregate failures can
+carry `requestContext.requests` or be thrown as an array of per-request records; the logger emits these as a
+`Requests` array. Binary file data is omitted, and payloads are capped at 32 KB. Consumers can pass errors to
+`logger.handleError(e)` (or `{ error: e }`) without adding form or file data.
 
 ### `angular-wrapper`
 
