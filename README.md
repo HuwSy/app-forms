@@ -94,7 +94,7 @@ This is an SPFx web part named `Angular Wrapper`. It loads client-side assets fr
 Install Angular CLI locally where needed:
 
 ```bash
-npm install @angular/cli@22 @angular/build@22
+npm install @angular/cli@22
 ```
 
 ### Build the library
