@@ -5,7 +5,8 @@
   "scripts": {
     "ng": "ng",
     "build": "ng build sharepoint-choice",
-    "test": "ng test sharepoint-choice --watch=false"
+    "test": "ng test sharepoint-choice --watch=false",
+    "prepare": "npm run build"
   },
   "exports": {
     ".": {
