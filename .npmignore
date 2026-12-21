@@ -13,6 +13,7 @@ npm-debug.log
 Thumbs.db
 *.tgz
 
+.angular/
 sample/
 AngularJS/
 angular-wrapper/
@@ -20,3 +21,4 @@ src/
 angular.json
 tsconfig.*
 dist/
+*.map
