@@ -62,7 +62,7 @@ export interface SharepointChoiceChangeEvent {
   target: HTMLElement;
 }
 
-export interface SharepointChoiceFieldState extends SharepointChoiceRowChild {
+export interface SharepointChoiceEditStatus {
   dirty: boolean;
   pristine: boolean;
   touched: boolean;
@@ -73,6 +73,8 @@ export interface SharepointChoiceFieldState extends SharepointChoiceRowChild {
   disabled: boolean;
   errors: Record<string, boolean>;
 }
+
+export interface SharepointChoiceFieldState extends SharepointChoiceRowChild, SharepointChoiceEditStatus {}
 
 export interface SharepointChoiceFieldStateEvent {
   field: string;
@@ -268,17 +270,8 @@ export interface SharepointChoiceTab {
 
 export type SharepointChoiceTabDefinition = string | SharepointChoiceTab;
 
-export interface SharepointChoiceRowEditState extends SharepointChoiceRowChild {
+export interface SharepointChoiceRowEditState extends SharepointChoiceRowChild, SharepointChoiceEditStatus {
   complete: boolean;
-  dirty: boolean;
-  pristine: boolean;
-  touched: boolean;
-  untouched: boolean;
-  valid: boolean;
-  invalid: boolean;
-  pending: boolean;
-  disabled: boolean;
-  errors: Record<string, boolean>;
   fields: Record<string, SharepointChoiceFieldState>;
 }
 
@@ -363,7 +356,7 @@ export interface SharepointChoiceColumn {
   headerName?: string; // display name of the column
   key?: string; // stable column identity for layout state; defaults to field
   field?: string; // datafield name in the data, supports dot notation for nested fields
-  pinnable?: boolean; // whether the column can be pinned; defaults to true
+  pinnable?: boolean; // whether the column can be pinned; defaults to false
   className?: string; // header style class (e.g. Accent1 or TabAccent1); children inherit from their parent unless overridden
   headerTooltip?: string; // tooltip for the header
   nowrap?: boolean; // enforce nowrap in cell content

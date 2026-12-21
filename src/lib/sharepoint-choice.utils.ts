@@ -124,6 +124,47 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * Details of a failed outbound request, attached by `callApi`, `msalApi`, `data`,
+ * `listItems`, and the SharePoint save helpers to the errors they throw.
+ * `SharepointChoiceLogging` includes these details in Grafana logs, so consumers
+ * only need to pass the caught error to `handleError`.
+ */
+export interface SharepointChoiceRequestContext {
+  /** HTTP method or SharePoint operation attempted. */
+  method: string;
+  /** API URL or SharePoint list/item target. */
+  target: string;
+  /** Request body after all mapping and cleanup, as sent (a JSON string for API calls). */
+  payload: unknown;
+  /** HTTP status when a response was received. */
+  status?: number;
+  /** Individual requests when a helper reports multiple failures together. */
+  requests?: SharepointChoiceRequestContext[];
+}
+
+/** An error carrying the {@link SharepointChoiceRequestContext} of the request that failed. */
+export type SharepointChoiceRequestError = Error & { requestContext: SharepointChoiceRequestContext };
+
+/**
+ * Attaches request details to an error as a non-enumerable `requestContext`
+ * property, so serialization and alert text are unchanged. Non-object errors
+ * are wrapped in an `Error` with the original value as its `cause`.
+ */
+export function attachRequestContext(error: unknown, context: SharepointChoiceRequestContext): unknown {
+  const target: object =
+    typeof error === "object" && error !== null ? error : new Error(String(error), { cause: error });
+  if (Object.isExtensible(target)) {
+    Object.defineProperty(target, "requestContext", {
+      value: context,
+      configurable: true,
+      enumerable: false,
+      writable: true,
+    });
+  }
+  return target;
+}
+
 interface ListItemValidationResult {
   /** Field reported by SharePoint's validate-and-update response. */
   FieldName?: string;
@@ -864,7 +905,7 @@ export class SharepointChoiceUtils {
    * @param listTitle SharePoint list title.
    * @param suppressAlert When `true`, suppresses the user-facing error alert.
    * @returns The normalized item data.
-   * @throws Rethrows lookup or normalization errors after optionally showing an alert.
+   * @throws Rethrows lookup or normalization errors with list/item request context.
    */
   public async data(id: number, listTitle: string, suppressAlert = false): Promise<SharepointChoiceForm> {
     try {
@@ -875,7 +916,11 @@ export class SharepointChoiceUtils {
       return itemData;
     } catch (e) {
       if (!suppressAlert) alert(MapErrors(e, "Error loading:"));
-      throw e;
+      throw attachRequestContext(e, {
+        method: "GET",
+        target: `list '${listTitle}' item ${id}`,
+        payload: null,
+      });
     }
   }
 
@@ -885,7 +930,8 @@ export class SharepointChoiceUtils {
    * @param listTitle SharePoint list title.
    * @param options Optional OData filtering, field selection, expansion, ordering, and page size.
    * @returns All retrieved items, typed as `TItem` without runtime schema validation.
-   * @throws RangeError if `pageSize` is not an integer from 1 through 5000.
+   * @throws RangeError if `pageSize` is not an integer from 1 through 5000; rethrows
+   * request failures with the list query in `requestContext`.
    */
   public async listItems<TItem = Record<string, unknown>>(
     listTitle: string,
@@ -902,21 +948,39 @@ export class SharepointChoiceUtils {
           .join(" and ")
       : options.filter?.trim();
 
-    let query = this.sp.web.lists.getByTitle(listTitle).items;
-    if (filter) query = query.filter(filter);
-    // if options.select has a / in any field, it indicates a nested property and may require expand but dont duplicate existing expands
-    if (options.select?.some((field) => field.includes("/"))) {
-      const nestedFields = options.select.filter((field) => field.includes("/")).map((field) => field.split("/")[0]!);
-      const toExpand = nestedFields.filter((field) => !(options.expand ?? []).includes(field));
-      if (toExpand.length) query = query.expand(...toExpand);
-    }
-    if (options.expand?.length) query = query.expand(...options.expand);
-    if (options.select?.length) query = query.select(...options.select);
-    if (options.orderBy) query = query.orderBy(options.orderBy.field, options.orderBy.ascending ?? true);
+    const nestedFields = options.select?.some((field) => field.includes("/"))
+      ? options.select.filter((field) => field.includes("/")).map((field) => field.split("/")[0]!)
+      : [];
+    const autoExpandFields = nestedFields.filter((field) => !(options.expand ?? []).includes(field));
+    const requestPayload = {
+      ...(filter ? { filter } : {}),
+      expand: [...autoExpandFields, ...(options.expand ?? [])],
+      ...(options.select?.length ? { select: options.select } : {}),
+      ...(options.orderBy ? { orderBy: options.orderBy } : {}),
+      pageSize,
+    };
 
-    const results: TItem[] = [];
-    for await (const page of query.top(pageSize)) results.push(...page);
-    return results;
+    try {
+      let query = this.sp.web.lists.getByTitle(listTitle).items;
+      if (filter) query = query.filter(filter);
+      // if options.select has a / in any field, it indicates a nested property and may require expand but dont duplicate existing expands
+      if (nestedFields.length > 0) {
+        if (autoExpandFields.length) query = query.expand(...autoExpandFields);
+      }
+      if (options.expand?.length) query = query.expand(...options.expand);
+      if (options.select?.length) query = query.select(...options.select);
+      if (options.orderBy) query = query.orderBy(options.orderBy.field, options.orderBy.ascending ?? true);
+
+      const results: TItem[] = [];
+      for await (const page of query.top(pageSize)) results.push(...page);
+      return results;
+    } catch (e) {
+      throw attachRequestContext(e, {
+        method: "GET",
+        target: `list '${listTitle}' items`,
+        payload: requestPayload,
+      });
+    }
   }
 
   /**
@@ -1119,7 +1183,9 @@ export class SharepointChoiceUtils {
    * Acquires a token and makes an authenticated request, or performs sign-in
    * without a fetch when `apiUrl` is omitted. JSON responses remain `unknown`
    * because endpoint schemas are not validated here. Non-success HTTP responses
-   * and request failures reject; abort errors are propagated directly.
+   * and request failures reject with a {@link SharepointChoiceRequestError} whose
+   * `requestContext` holds the method, URL, status, and exact body sent; abort
+   * errors are propagated directly.
    *
    * @param tenancyOnMicrosoft Tenant name, defaulting to the app tenancy.
    * @param clientId Application ID, defaulting to the configured Graph client.
@@ -1324,15 +1390,17 @@ export class SharepointChoiceUtils {
 
     // query api
     signal?.throwIfAborted();
+    const method = httpMethod || "GET";
+    const body = jsonPostData ? (JSON.stringify(jsonPostData) ?? null) : null;
     let response: Response | undefined;
     try {
       response = await fetch(apiUrl, {
-        method: httpMethod || "GET",
+        method,
         headers: {
           Authorization: `Bearer ${tokenResponse.accessToken}`,
           "Content-Type": dataType == "json" ? "application/json" : "",
         },
-        body: jsonPostData ? (JSON.stringify(jsonPostData) ?? null) : null,
+        body,
         signal,
       });
 
@@ -1353,8 +1421,11 @@ export class SharepointChoiceUtils {
       return response;
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw new Error(
-        `Exception getting API data with status ${response?.status ?? "no response"} response ${MapErrors(e)} and body ${response && typeof response.text === "function" ? await response.text().catch(() => "<unreadable body>") : (response?.body ?? "")}`,
+      throw attachRequestContext(
+        new Error(
+          `Exception getting API data with status ${response?.status ?? "no response"} response ${MapErrors(e)} and body ${response && typeof response.text === "function" ? await response.text().catch(() => "<unreadable body>") : (response?.body ?? "")}`,
+        ),
+        { method, target: apiUrl, payload: body, ...(response ? { status: response.status } : {}) },
       );
     }
   }
@@ -1447,7 +1518,10 @@ export class SharepointChoiceUtils {
       if (
         unchangedData &&
         Object.prototype.hasOwnProperty.call(originalData, fieldName) &&
-        this.sameSharePointFieldValue(originalData[fieldName], saveData[fieldName])
+        (this.sameSharePointFieldValue(originalData[fieldName], saveData[fieldName]) ||
+          (this.isSharePointCollection(originalData[fieldName]) &&
+            originalData[fieldName]["results"].length === 0 &&
+            (saveData[fieldName] === null || this.isSharePointCollectionWithNullResults(saveData[fieldName]))))
       ) {
         delete saveData[fieldName];
         continue;
@@ -1523,9 +1597,9 @@ export class SharepointChoiceUtils {
             !!selectedValue && (typeof selectedValue === "string" || typeof selectedValue === "number"),
         );
         const uniqueValues = [...new Set(selectedValues)];
-        saveData[fieldName] = uniqueValues.length > 0 ? uniqueValues : null;
+        saveData[fieldName] = uniqueValues;
 
-        if (saveData[fieldName] == null && this.originalFieldWasBlank(unchangedData, fieldName))
+        if (uniqueValues.length === 0 && this.originalFieldWasBlank(unchangedData, fieldName))
           delete saveData[fieldName];
         continue;
       }
@@ -1551,6 +1625,20 @@ export class SharepointChoiceUtils {
   /** Identifies the typed SharePoint collection wrapper used for multi-value fields, most but not all include __metadata. */
   private isSharePointCollection(value: unknown): value is Record<string, unknown> & { results: unknown[] } {
     if (!isRecord(value) || !Array.isArray(value["results"])) return false;
+
+    const metadata = value["__metadata"];
+    const metadataType = isRecord(metadata) ? metadata["type"] : undefined;
+    return (
+      (metadataType === undefined ||
+        metadataType === "Collection(Edm.String)" ||
+        metadataType === "Collection(Edm.Int32)") &&
+      Object.keys(value).every((key) => key === "results" || key === "__metadata" || key === "$$hashKey")
+    );
+  }
+
+  /** Identifies an empty-result collection value, which is blank only when the original was a collection. */
+  private isSharePointCollectionWithNullResults(value: unknown): boolean {
+    if (!isRecord(value) || value["results"] !== null) return false;
 
     const metadata = value["__metadata"];
     const metadataType = isRecord(metadata) ? metadata["type"] : undefined;
@@ -1713,7 +1801,8 @@ export class SharepointChoiceUtils {
    * @param listTitle SharePoint list title.
    * @param suppressAlert Suppresses user-facing alerts when `true`.
    * @returns The saved SharePoint item ID.
-   * @throws Rethrows save/update errors or an aggregated attachment error string.
+   * @throws Rethrows save/update errors (with a `requestContext` holding the cleaned
+   * payload sent to SharePoint) or an aggregated attachment error with request contexts.
    */
   public async save(
     formDataIncIdToUpdate: SharepointChoiceForm,
@@ -1751,10 +1840,15 @@ export class SharepointChoiceUtils {
       }
     } catch (e) {
       if (!suppressAlert) alert(MapErrors(e, "Error saving item:"));
-      throw e;
+      throw attachRequestContext(e, {
+        method: itemId ? "update" : "add",
+        target: `list '${listTitle}'${itemId ? ` item ${itemId}` : ""}`,
+        payload: saveData,
+      });
     }
 
     const errors: string[] = [];
+    const requestContexts: SharepointChoiceRequestContext[] = [];
     // process attachments as deletes then uploads
     if (
       itemId &&
@@ -1774,6 +1868,11 @@ export class SharepointChoiceUtils {
             .attachmentFiles.getByName(attachmentName)
             .delete();
         } catch (e) {
+          requestContexts.push({
+            method: "delete attachment",
+            target: `list '${listTitle}' item ${itemId} attachment '${attachmentName}'`,
+            payload: null,
+          });
           errors.push(
             `Error deleting attachment ${attachmentName} for item ${itemId} in list ${listTitle} with error ${MapErrors(e)}`,
           );
@@ -1784,6 +1883,7 @@ export class SharepointChoiceUtils {
       );
 
       for (const attachment of attachmentsToAdd) {
+        let operation = "add attachment";
         try {
           const itemAttachments = this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).attachmentFiles;
           if (!attachment.Uploaded) {
@@ -1793,6 +1893,7 @@ export class SharepointChoiceUtils {
             delete attachment.Data;
           }
 
+          operation = "resolve attachment URL";
           const uploadedFile = await itemAttachments.getByName(attachment.FileName)();
           if (typeof uploadedFile.ServerRelativeUrl !== "string" || !uploadedFile.ServerRelativeUrl)
             throw new Error(`SharePoint did not return a URL for attachment ${attachment.FileName}.`);
@@ -1802,6 +1903,12 @@ export class SharepointChoiceUtils {
           delete attachment.UploadError;
         } catch (e) {
           const reason = MapErrors(e);
+          const { Data: _fileData, ...safeAttachment } = attachment;
+          requestContexts.push({
+            method: operation,
+            target: `list '${listTitle}' item ${itemId} attachment '${attachment.FileName}'`,
+            payload: safeAttachment,
+          });
           attachment.UploadError = reason.length > 120 ? `${reason.substring(0, 117)}...` : reason;
           errors.push(
             `Error adding attachment ${attachment.FileName} for item ${itemId} in list ${listTitle} with error ${reason}`,
@@ -1811,6 +1918,7 @@ export class SharepointChoiceUtils {
     }
 
     const imageErrors: string[] = [];
+    const imageRequestContexts: SharepointChoiceRequestContext[] = [];
     const imageHtmlByField = new Map(inlineImages.htmlByField);
     for (const image of inlineImages.uploads) {
       try {
@@ -1827,6 +1935,11 @@ export class SharepointChoiceUtils {
         if (html === undefined) throw new Error(`Unable to locate the rich-text content for ${image.field}.`);
         imageHtmlByField.set(image.field, html.replace(image.placeholder, this.escapeHtmlAttribute(serverRelativeUrl)));
       } catch (e) {
+        imageRequestContexts.push({
+          method: "add pasted image attachment",
+          target: `list '${listTitle}' item ${itemId} attachment '${image.fileName}'`,
+          payload: { FileName: image.fileName, Field: image.field },
+        });
         imageErrors.push(
           `Error adding pasted image ${image.fileName} for item ${itemId} in list ${listTitle} with error ${MapErrors(e)}`,
         );
@@ -1841,15 +1954,25 @@ export class SharepointChoiceUtils {
         await this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).update(imageFieldValues);
       } catch (e) {
         if (!suppressAlert) alert(MapErrors(e, "Error saving pasted image links:"));
-        throw e;
+        throw attachRequestContext(e, {
+          method: "update",
+          target: `list '${listTitle}' item ${itemId}`,
+          payload: imageFieldValues,
+        });
       }
     }
     errors.push(...imageErrors);
+    requestContexts.push(...imageRequestContexts);
 
     if (errors.length > 0) {
       const errorMessages = errors.join("\n");
       if (!suppressAlert) alert(`Error saving attachments:\n\n${errorMessages}`);
-      throw errorMessages;
+      throw attachRequestContext(new Error(errorMessages), {
+        method: "multiple attachment operations",
+        target: `list '${listTitle}' item ${itemId ?? "unknown"}`,
+        payload: null,
+        requests: requestContexts,
+      });
     }
 
     if (itemId === undefined) throw new Error(`Unable to determine item id for list ${listTitle}`);
@@ -1883,12 +2006,13 @@ export class SharepointChoiceUtils {
 
     if (!formDataIncIdToUpdate["Id"]) {
       const folderItemData = JSON.parse(JSON.stringify(formDataIncIdToUpdate)) as SharepointChoiceForm;
+      let simpleFieldUpdates: { FieldName: string; FieldValue: string }[] = [];
 
       try {
         this.cleanSaveKeys(folderItemData);
 
         // return the data in the format required for folder/child items
-        const simpleFieldUpdates = Object.keys(folderItemData)
+        simpleFieldUpdates = Object.keys(folderItemData)
           .map((fieldName) => {
             let fieldValue = folderItemData[fieldName];
             // exclude complex objects for 2nd update to catch
@@ -1929,7 +2053,11 @@ export class SharepointChoiceUtils {
       } catch (e: unknown) {
         if (!(e instanceof Error ? e.message : String(e)).includes("already exists") || !additionalProps?.leafName) {
           if (!suppressAlert) alert(MapErrors(e, "Error saving folder:"));
-          throw e;
+          throw attachRequestContext(e, {
+            method: "addValidateUpdateItemUsingPath",
+            target: `list '${listTitle}' folder ${folderPath}`,
+            payload: simpleFieldUpdates,
+          });
         }
 
         const existingItemPath = `${folderPath}/${additionalProps.leafName}`;
@@ -2092,7 +2220,7 @@ export class SharepointChoiceUtils {
    * @param attachments Mutable collection of file records to save or delete.
    * @param metadata Optional common metadata applied to folders and files.
    * @param suppressAlert Suppresses the aggregate error alert when `true`.
-   * @throws An aggregated error string when folder or file operations fail.
+   * @throws An aggregated error with request contexts when folder or file operations fail.
    */
   public async saveFiles(
     path: string,
@@ -2116,6 +2244,7 @@ export class SharepointChoiceUtils {
     const hasCommonMetadata = Object.keys(commonMetadata).length > 0;
 
     const errors: string[] = [];
+    const requestContexts: SharepointChoiceRequestContext[] = [];
     try {
       if (hasCommonMetadata && (metadata || requestUrl)) {
         const folderItem = await this.sp.web.getFolderByServerRelativePath(path).getItem();
@@ -2129,11 +2258,19 @@ export class SharepointChoiceUtils {
         await additionalFolderItem.update(commonMetadata);
       }
     } catch (e) {
+      requestContexts.push({
+        method: "update folder metadata",
+        target: `folder '${path}'`,
+        payload: commonMetadata,
+      });
       errors.push("Error saving folder metadata " + MapErrors(e));
     }
 
     // process saves and deletes
     for (const file of attachments.results) {
+      let operation = file.Deleted ? "recycle file" : file.Data ? "upload file" : "update file metadata";
+      let target = file.ServerRelativeUrl || `${path}/${file.FileName}`;
+      let payload: unknown = file.Deleted ? null : file.Data ? this.fileRequestMetadata(file) : file.ListItemAllFields;
       try {
         if (!file.ListItemAllFields) file.ListItemAllFields = {};
 
@@ -2151,9 +2288,12 @@ export class SharepointChoiceUtils {
 
         if (file.Deleted) {
           // file to delete
+          operation = "recycle file";
           await this.sp.web.getFileByServerRelativePath(file.ServerRelativeUrl || path + "/" + file.FileName).recycle();
         } else if (file.Data) {
           // file to upload
+          operation = "upload file";
+          payload = this.fileRequestMetadata(file);
           const uploadedFile = await this.sp.web
             .getFolderByServerRelativePath(path)
             .files.addUsingPath(file.FileName, file.Data, {
@@ -2164,6 +2304,9 @@ export class SharepointChoiceUtils {
           file.ServerRelativeUrl = uploadedFile.ServerRelativeUrl;
           delete file.Data;
           if (this.hasData(file.ListItemAllFields)) {
+            operation = "update uploaded file metadata";
+            target = uploadedFile.ServerRelativeUrl;
+            payload = file.ListItemAllFields;
             const uploadedFileItem = await this.sp.web
               .getFileByServerRelativePath(uploadedFile.ServerRelativeUrl)
               .getItem();
@@ -2171,6 +2314,8 @@ export class SharepointChoiceUtils {
           }
         } else if (this.hasData(file.ListItemAllFields)) {
           // get current item and check for changes
+          operation = "update file metadata";
+          payload = file.ListItemAllFields;
           const existingFileItem = await this.sp.web
             .getFileByServerRelativePath(file.ServerRelativeUrl || path + "/" + file.FileName)
             .getItem();
@@ -2179,6 +2324,7 @@ export class SharepointChoiceUtils {
         delete file.UploadError;
       } catch (e) {
         const reason = MapErrors(e);
+        requestContexts.push({ method: operation, target, payload });
         file.UploadError = reason.length > 120 ? `${reason.substring(0, 117)}...` : reason;
         errors.push(`Error saving file ${file.FileName} in folder ${path} with error ${reason}`);
       }
@@ -2187,7 +2333,18 @@ export class SharepointChoiceUtils {
     if (errors.length > 0) {
       const errorMessages = errors.join("\n");
       if (!suppressAlert) alert(`Error saving file:\n\n${errorMessages}`);
-      throw errorMessages;
+      throw attachRequestContext(new Error(errorMessages), {
+        method: "multiple file operations",
+        target: path,
+        payload: null,
+        requests: requestContexts,
+      });
     }
+  }
+
+  /** Returns file metadata safe to log; never includes the binary file body. */
+  private fileRequestMetadata(file: SharepointChoiceAttachment): Record<string, unknown> {
+    const { Data: _fileData, ...metadata } = file;
+    return metadata;
   }
 }

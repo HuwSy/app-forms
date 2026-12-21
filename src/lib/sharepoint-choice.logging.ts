@@ -31,6 +31,7 @@ const RETRY_BASE_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_COUNT = 7;
 const STACK_TRACE_LIMIT = 2_048;
+const PAYLOAD_LIMIT = 32_768;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -144,8 +145,9 @@ export class SharepointChoiceLogging implements ErrorHandler {
 
     const pathSegments = window.location.pathname.split("/");
     const pathMatch = window.location.pathname.match(/\/[^\/]*\/[^\/]*\/([^?]*)/);
-    // Accepted privacy and payload-size risk: page query/hash values, user identifiers, errors, and stack traces
-    // are sent without redaction or a total payload-size limit; callers should not put secrets in URLs or errors.
+    // Accepted privacy and payload-size risk: page query/hash values, user identifiers, errors, stack traces, and
+    // failed request payloads (file bytes omitted; payloads capped at PAYLOAD_LIMIT) are sent without redaction;
+    // callers should not put secrets in URLs, errors, or request bodies.
     const pageParameters = {
       prefix: pathSegments[1] ?? "",
       site: pathSegments[2] ?? "",
@@ -177,6 +179,9 @@ export class SharepointChoiceLogging implements ErrorHandler {
       Level: level,
       Message: message,
       StackTrace: stackTrace,
+      ...this.requestDetails(
+        sourceObject?.["requestContext"] ?? outerObject?.["requestContext"] ?? source,
+      ),
     });
 
     if (this._grafana.pendingMessages.has(serializedLogLine)) return;
@@ -189,6 +194,68 @@ export class SharepointChoiceLogging implements ErrorHandler {
     this._grafana.values.push([timestamp.toString(), serializedLogLine]);
     this._grafana.pendingMessages.add(serializedLogLine);
     this.scheduleFlush(FLUSH_DELAY_MS);
+  }
+
+  /**
+   * Converts attached request contexts into log fields. Payloads are truncated
+   * when oversized; file bytes are excluded by the request helpers.
+   */
+  private requestDetails(context: unknown): {
+    Request?: Record<string, unknown>;
+    Payload?: unknown;
+    Requests?: Array<{ Request: Record<string, unknown>; Payload: unknown }>;
+  } {
+    if (!isRecord(context)) return {};
+
+    const requests = Array.isArray(context) ? context : context["requests"];
+    if (Array.isArray(requests)) {
+      return {
+        Requests: requests.slice(0, 100).flatMap((request) => {
+          if (!isRecord(request)) return [];
+          const nestedContext = isRecord(request["error"]) ? request["error"]["requestContext"] : undefined;
+          const details = this.requestDetails(nestedContext ?? request);
+          if (details.Requests) return details.Requests;
+          if (!details.Request) return [];
+          return [{ Request: details.Request, Payload: details.Payload ?? null }];
+        }),
+      };
+    }
+
+    return this.singleRequestDetails(context);
+  }
+
+  private singleRequestDetails(context: Record<string, unknown>): {
+    Request?: Record<string, unknown>;
+    Payload?: unknown;
+  } {
+    let payload: unknown = context["payload"];
+    if (typeof payload === "string") {
+      try {
+        payload = JSON.parse(payload);
+      } catch {
+        // keep non-JSON bodies as text
+      }
+    }
+
+    let serializedPayload: string | undefined;
+    try {
+      serializedPayload = JSON.stringify(payload);
+    } catch (serializationError) {
+      console.warn("Unable to serialize a SharePoint Choice request payload.", serializationError);
+      serializedPayload = String(payload);
+      payload = serializedPayload;
+    }
+    if (serializedPayload !== undefined && serializedPayload.length > PAYLOAD_LIMIT)
+      payload = `${serializedPayload.substring(0, PAYLOAD_LIMIT - 3)}...`;
+
+    return {
+      Request: {
+        Method: context["method"],
+        Target: context["target"],
+        ...(context["status"] !== undefined ? { Status: context["status"] } : {}),
+      },
+      Payload: payload ?? null,
+    };
   }
 
   private updateSharePointContext(): void {

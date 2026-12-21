@@ -27,7 +27,10 @@ import {
 } from "./sharepoint-choice.models";
 import type { SharepointChoiceComponent as SharepointChoiceComponentType } from "./sharepoint-choice.component";
 import type { SharepointChoiceTable as SharepointChoiceTableType } from "./sharepoint-choice.table";
-import type { SharepointChoiceUtils as SharepointChoiceUtilsType } from "./sharepoint-choice.utils";
+import type {
+  SharepointChoiceRequestError,
+  SharepointChoiceUtils as SharepointChoiceUtilsType,
+} from "./sharepoint-choice.utils";
 import { SharepointChoiceRefresh, type SharepointChoiceEvent } from "./sharepoint-choice.refresh";
 import { SharepointChoiceRender, type SharepointChoiceRenderContent } from "./sharepoint-choice.render";
 
@@ -1357,6 +1360,113 @@ describe("SharepointChoiceLogging", () => {
 
     expect(entry?.StackTrace).toBe(error.stack);
   });
+
+  it("logs the request target and payload attached to a wrapped error", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { attachRequestContext } = await import("./sharepoint-choice.utils");
+    const error = attachRequestContext(new Error("Payload logging test"), {
+      method: "POST",
+      target: "https://api.example.test/items",
+      payload: JSON.stringify({ mapped: true }),
+      status: 400,
+    });
+    const { SharepointChoiceLogging } = await import("./sharepoint-choice.logging");
+    new SharepointChoiceLogging().handleError({ error, form: { Title: "Unmapped form" } });
+
+    const state = (window as typeof window & { GrafanaLogging?: { values: Array<[string, string]> } })
+      .GrafanaLogging;
+    const entry = state?.values
+      .map(([, line]) => JSON.parse(line) as { Message?: string; Request?: unknown; Payload?: unknown })
+      .find((value) => value.Message === "Payload logging test");
+
+    expect(entry?.Request).toEqual({ Method: "POST", Target: "https://api.example.test/items", Status: 400 });
+    expect(entry?.Payload).toEqual({ mapped: true });
+    expect(JSON.stringify(entry)).not.toContain("Unmapped form");
+  });
+
+  it("logs aggregated request contexts without file data", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { attachRequestContext } = await import("./sharepoint-choice.utils");
+    const error = attachRequestContext(new Error("File transfer failed"), {
+      method: "multiple file operations",
+      target: "/sites/test/Shared",
+      payload: null,
+      requests: [
+        {
+          method: "upload file",
+          target: "/sites/test/Shared/report.txt",
+          payload: { FileName: "report.txt", ListItemAllFields: { Title: "Report" } },
+        },
+      ],
+    });
+    const { SharepointChoiceLogging } = await import("./sharepoint-choice.logging");
+    new SharepointChoiceLogging().handleError(error);
+
+    const state = (window as typeof window & { GrafanaLogging?: { values: Array<[string, string]> } })
+      .GrafanaLogging;
+    const entry = state?.values
+      .map(([, line]) => JSON.parse(line) as { Message?: string; Requests?: Array<{ Request: unknown; Payload: unknown }> })
+      .find((value) => value.Message === "File transfer failed");
+
+    expect(entry?.Requests).toEqual([
+      {
+        Request: { Method: "upload file", Target: "/sites/test/Shared/report.txt" },
+        Payload: { FileName: "report.txt", ListItemAllFields: { Title: "Report" } },
+      },
+    ]);
+  });
+
+  it("logs grouped request failures as structured requests", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { attachRequestContext } = await import("./sharepoint-choice.utils");
+    const firstError = attachRequestContext(new Error("First API failure"), {
+      method: "POST",
+      target: "https://api.example.test/items/1",
+      payload: { id: 1 },
+      status: 500,
+    });
+    const failures = [
+      {
+        method: "POST",
+        target: "https://api.example.test/items/1",
+        payload: { id: 1 },
+        error: firstError,
+        message: "First API failure",
+      },
+      {
+        method: "PATCH",
+        target: "https://api.example.test/items/2",
+        payload: { id: 2 },
+        error: new Error("Second API failure"),
+        message: "Second API failure",
+      },
+    ];
+    const { SharepointChoiceLogging } = await import("./sharepoint-choice.logging");
+    new SharepointChoiceLogging().handleError(failures);
+
+    const state = (window as typeof window & { GrafanaLogging?: { values: Array<[string, string]> } })
+      .GrafanaLogging;
+    const entry = state?.values
+      .map(([, line]) => JSON.parse(line) as { Message?: string; Requests?: Array<{ Request: unknown; Payload: unknown }> })
+      .find((value) => value.Message?.includes("Second API failure"));
+
+    expect(entry?.Requests).toEqual([
+      {
+        Request: { Method: "POST", Target: "https://api.example.test/items/1", Status: 500 },
+        Payload: { id: 1 },
+      },
+      {
+        Request: { Method: "PATCH", Target: "https://api.example.test/items/2" },
+        Payload: { id: 2 },
+      },
+    ]);
+  });
 });
 
 describe("SharepointChoiceTable", () => {
@@ -1745,7 +1855,7 @@ describe("SharepointChoiceTable", () => {
     table.prefix = "pinned-columns";
     table.allTabs = ["Records", "Archive"];
     table.selectedTab = "Records";
-    const column = { field: "Status" };
+    const column = { field: "Status", pinnable: true };
     const event = new Event("click");
 
     table.toggleColumnPin(column, event);
@@ -1797,11 +1907,11 @@ describe("SharepointChoiceTable", () => {
     const table = createTable();
     table.allTabs = ["Records"];
     table.selectedTab = "Records";
-    const left = { field: "Left" };
-    const right = { field: "Right" };
-    const group = { headerName: "Details", children: [left, right] };
+    const left = { field: "Left", pinnable: true };
+    const right = { field: "Right", pinnable: true };
+    const group = { headerName: "Details", pinnable: true, children: [left, right] };
     const blocked = { field: "Title", key: "status", pinnable: false };
-    const tail = { field: "Tail" };
+    const tail = { field: "Tail", pinnable: true };
     table.allCols = [group, { field: "Middle" }, tail, blocked];
 
     table.toggleColumnPin(group, new Event("click"), table.allCols);
@@ -1822,10 +1932,11 @@ describe("SharepointChoiceTable", () => {
     expect(table.pinnedSides["Records"]?.["Tail"]).toBe("right");
   });
 
-  it("shows a direct pin control for pinnable groups and non-filtered columns", () => {
+  it("shows a direct pin control only for explicitly pinnable groups and non-filtered columns", () => {
     const table = createTable();
-    expect(table.showPinToggle({ headerName: "Group", children: [{ field: "Child" }] })).toBe(true);
-    expect(table.showPinToggle({ field: "NoFilter" })).toBe(true);
+    expect(table.showPinToggle({ headerName: "Group", pinnable: true, children: [{ field: "Child", pinnable: true }] })).toBe(true);
+    expect(table.showPinToggle({ field: "NoFilter" })).toBe(false);
+    expect(table.showPinToggle({ field: "Enabled", pinnable: true })).toBe(true);
     expect(table.showPinToggle({ field: "Filterable", filter: "text" })).toBe(false);
     expect(table.showPinToggle({ field: "Blocked", pinnable: false })).toBe(false);
   });
@@ -1837,10 +1948,11 @@ describe("SharepointChoiceTable", () => {
       Records: [{ Disabled: "standalone", GroupedDisabled: "grouped", Enabled: "filterable" }],
     };
     table.allCols = [
-      { field: "Disabled", filter: "none" },
+      { field: "Disabled", filter: "none", pinnable: true },
       {
         headerName: "Group",
-        children: [{ field: "GroupedDisabled", filter: "none" }],
+        pinnable: true,
+        children: [{ field: "GroupedDisabled", filter: "none", pinnable: true }],
       },
       { field: "Enabled", filter: "text" },
     ];
@@ -1906,7 +2018,7 @@ describe("SharepointChoiceTable", () => {
     table.allTabs = ["Records"];
     table.selectedTab = "Records";
     const original = { field: "Title", headerName: "Original" };
-    const keyed = { field: "Title", key: "Status", headerName: "Status" };
+    const keyed = { field: "Title", key: "Status", headerName: "Status", pinnable: true };
     table.allCols = [original, keyed];
     table.columnOrder = { Records: ["Status", "Title"] };
 
@@ -1926,7 +2038,7 @@ describe("SharepointChoiceTable", () => {
     table.allData = { Records: [{ Flag: false, Title: "Pinned" }] };
     table.allCols = [
       { field: "Flag", filter: "select" },
-      { field: "Title", filter: "text" },
+      { field: "Title", filter: "text", pinnable: true },
     ];
     table.selectedTab = "Records";
     table.filter = { Records: { Flag: { equals: false } } };
@@ -1950,9 +2062,10 @@ describe("SharepointChoiceTable", () => {
     const table = fixture.componentInstance;
     const group = {
       headerName: "Dates",
+      pinnable: true,
       children: [
-        { field: "Created", filter: "date" as const },
-        { field: "Modified", filter: "date" as const },
+        { field: "Created", filter: "date" as const, pinnable: true },
+        { field: "Modified", filter: "date" as const, pinnable: true },
       ],
     };
     table.allData = { Records: [{ Created: "2025-01-01", Modified: "2025-01-02" }] };
@@ -1982,8 +2095,8 @@ describe("SharepointChoiceTable", () => {
     const table = fixture.componentInstance;
     table.allData = { Records: [{ First: "A", Second: "B", Third: "C" }] };
     table.allCols = [
-      { field: "First", filter: "text" },
-      { field: "Second", filter: "text" },
+      { field: "First", filter: "text", pinnable: true },
+      { field: "Second", filter: "text", pinnable: true },
       { field: "Third", filter: "text" },
     ];
     table.selectedTab = "Records";
@@ -2029,9 +2142,9 @@ describe("SharepointChoiceTable", () => {
     const table = fixture.componentInstance;
     table.allData = { Records: [{ Start: "A", Middle: "B", End: "C" }] };
     table.allCols = [
-      { field: "Start", width: 50 },
+      { field: "Start", width: 50, pinnable: true },
       { field: "Middle", width: 100 },
-      { field: "End", width: 70 },
+      { field: "End", width: 70, pinnable: true },
     ];
     table.selectedTab = "Records";
     table.pinnedColumns = { Records: ["Start", "End"] };
@@ -2074,8 +2187,9 @@ describe("SharepointChoiceTable", () => {
     table.allCols = [
       {
         headerName: "Item",
+        pinnable: true,
         children: [
-          { field: "Id", headerName: "ID" },
+          { field: "Id", headerName: "ID", pinnable: true },
           { field: "Title", headerName: "Title" },
         ],
       },
@@ -2874,6 +2988,31 @@ describe("SharepointChoiceUtils", () => {
     expect(query.top).toHaveBeenCalledWith(2500);
   });
 
+  it("attaches list query details when listItems fails", async () => {
+    const utils = createUtils();
+    const failure = new Error("Synthetic list query failure");
+    const query = {
+      filter: vi.fn().mockReturnThis(),
+      top: vi.fn().mockReturnThis(),
+      async *[Symbol.asyncIterator]() {
+        throw failure;
+      },
+    };
+    const getByTitle = vi.fn(() => ({ items: query }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+
+    const error = (await utils
+      .listItems("Claims", { filter: "Status eq 'Open'", pageSize: 250 })
+      .catch((e: unknown) => e)) as SharepointChoiceRequestError;
+
+    expect(error).toBe(failure);
+    expect(error.requestContext).toEqual({
+      method: "GET",
+      target: "list 'Claims' items",
+      payload: { filter: "Status eq 'Open'", expand: [], pageSize: 250 },
+    });
+  });
+
   it("extracts a readable message from escaped JSON embedded in an error", () => {
     const message = MapErrors(
       String.raw`Exception getting API data with status 400 response Exception and body {\"title\":\"Can not create a new broker under company 8 with code 1635 because it already exists as broker 1635. (Parameter \\u0027Code\\u0027)\"}`,
@@ -2992,6 +3131,33 @@ describe("SharepointChoiceUtils", () => {
     expect(update.mock.calls[0]![0]["NoteHistory"]).toBe(JSON.stringify(changedArray));
   });
 
+  it("omits empty MultiChoice values when the original is blank and sends an empty array when clearing selections", async () => {
+    const utils = createUtils();
+    const update = vi.fn(async (_fields: SharepointChoiceForm) => undefined);
+    const getById = vi.fn(() => ({ update }));
+    const getByTitle = vi.fn(() => ({ items: { getById } }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+
+    await utils.save({ Id: 42, Tags: { results: [] } }, { Tags: null }, "Requests");
+    await utils.save({ Id: 43, Tags: { results: [] } }, { Tags: [] }, "Requests");
+    await utils.save(
+      { Id: 45, Tags: { results: null, __metadata: { type: "Collection(Edm.String)" } } },
+      { Tags: { results: [], __metadata: { type: "Collection(Edm.String)" } } },
+      "Requests",
+    );
+    await utils.save(
+      { Id: 46, Tags: null },
+      { Tags: { results: [], __metadata: { type: "Collection(Edm.String)" } } },
+      "Requests",
+    );
+    expect(update).not.toHaveBeenCalled();
+
+    await utils.save({ Id: 44, Tags: { results: [] } }, { Tags: ["blue"] }, "Requests");
+
+    expect(update).toHaveBeenCalledOnce();
+    expect(update.mock.calls[0]![0]["Tags"]).toEqual([]);
+  });
+
   it("rejects a non-object SharePoint list item response", async () => {
     const utils = createUtils();
     const showAlert = vi.fn();
@@ -3001,7 +3167,13 @@ describe("SharepointChoiceUtils", () => {
     const getByTitle = vi.fn(() => ({ items: { getById } }));
     utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
 
-    await expect(utils.data(42, "Requests")).rejects.toThrow("invalid item");
+    const error = (await utils.data(42, "Requests").catch((e: unknown) => e)) as SharepointChoiceRequestError;
+    expect(error.message).toContain("invalid item");
+    expect(error.requestContext).toEqual({
+      method: "GET",
+      target: "list 'Requests' item 42",
+      payload: null,
+    });
     expect(showAlert).toHaveBeenCalledOnce();
   });
 
@@ -3028,6 +3200,26 @@ describe("SharepointChoiceUtils", () => {
 
     await expect(utils.save({ Title: "Item" }, {}, "Requests", true)).rejects.toThrow("Synthetic save failure");
     expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it("attaches the cleaned payload sent to SharePoint to save errors", async () => {
+    const utils = createUtils();
+    const update = vi.fn().mockRejectedValue(new Error("Synthetic update failure"));
+    const getById = vi.fn(() => ({ update }));
+    utils.sp = { web: { lists: { getByTitle: vi.fn(() => ({ items: { getById } })) } } } as unknown as typeof utils.sp;
+
+    const error = (await utils
+      .save({ Id: 42, Title: "Changed", Unchanged: "Same" }, { Title: "Original", Unchanged: "Same" }, "Requests", true)
+      .catch((e: unknown) => e)) as SharepointChoiceRequestError;
+
+    expect(error.message).toBe("Synthetic update failure");
+    expect(error.requestContext).toEqual({
+      method: "update",
+      target: "list 'Requests' item 42",
+      payload: update.mock.calls[0]?.[0],
+    });
+    expect(error.requestContext.payload).not.toHaveProperty("Unchanged");
+    expect(Object.keys(error)).not.toContain("requestContext");
   });
 
   it("rejects version responses that lack version metadata", async () => {
@@ -3105,7 +3297,16 @@ describe("SharepointChoiceUtils", () => {
     vi.stubGlobal("alert", vi.fn());
     const form: SharepointChoiceForm = { Id: 42, Attachments: { results: [attachment] } };
 
-    await expect(utils.save(form, {}, "Requests")).rejects.toContain("Synthetic attachment transfer failure");
+    const failure = (await utils.save(form, {}, "Requests").catch((e: unknown) => e)) as SharepointChoiceRequestError;
+    expect(failure.message).toContain("Synthetic attachment transfer failure");
+    expect(failure.requestContext.requests).toMatchObject([
+      {
+        method: "add attachment",
+        target: "list 'Requests' item 42 attachment 'report.txt'",
+        payload: { FileName: "report.txt" },
+      },
+    ]);
+    expect(failure.requestContext.requests?.[0]?.payload).not.toHaveProperty("Data");
     expect(attachment.UploadError).toContain("Synthetic attachment transfer failure");
 
     await utils.save(form, {}, "Requests");
@@ -3138,7 +3339,9 @@ describe("SharepointChoiceUtils", () => {
     vi.stubGlobal("alert", vi.fn());
     const form: SharepointChoiceForm = { Id: 42, Attachments: { results: [attachment] } };
 
-    await expect(utils.save(form, {}, "Requests")).rejects.toContain("Synthetic attachment URL failure");
+    const failure = (await utils.save(form, {}, "Requests").catch((e: unknown) => e)) as SharepointChoiceRequestError;
+    expect(failure.message).toContain("Synthetic attachment URL failure");
+    expect(failure.requestContext.requests?.[0]?.method).toBe("resolve attachment URL");
     expect(attachment.Uploaded).toBe(true);
     expect(attachment.Data).toBeUndefined();
     expect(attachment.ServerRelativeUrl).toBeUndefined();
@@ -3659,6 +3862,18 @@ describe("SharepointChoiceUtils", () => {
       ),
     ).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(2);
+
+    request.mockResolvedValueOnce(new Response(JSON.stringify({ title: "Invalid" }), { status: 400 }));
+    const failure = (await utils
+      .callApi("tenant", "client", "api://items.read", "https://api.example.test/items", "PUT", { mapped: 1 })
+      .catch((e: unknown) => e)) as SharepointChoiceRequestError;
+    expect(failure.message).toContain("status 400");
+    expect(failure.requestContext).toEqual({
+      method: "PUT",
+      target: "https://api.example.test/items",
+      payload: JSON.stringify({ mapped: 1 }),
+      status: 400,
+    });
   });
 
   it("saves folder list items, resolves query parameters, and ensures nested paths", async () => {
@@ -3745,9 +3960,18 @@ describe("SharepointChoiceUtils", () => {
     const showAlert = vi.fn();
     vi.stubGlobal("alert", showAlert);
 
-    await expect(
-      utils.saveFiles("/sites/test/Shared", undefined, undefined, { results: [file] }, undefined, true),
-    ).rejects.toContain("Synthetic file transfer failure");
+    const failure = (await utils
+      .saveFiles("/sites/test/Shared", undefined, undefined, { results: [file] }, undefined, true)
+      .catch((e: unknown) => e)) as SharepointChoiceRequestError;
+    expect(failure.message).toContain("Synthetic file transfer failure");
+    expect(failure.requestContext.requests).toMatchObject([
+      {
+        method: "upload file",
+        target: "/sites/test/Shared/report.txt",
+        payload: { FileName: "report.txt" },
+      },
+    ]);
+    expect(failure.requestContext.requests?.[0]?.payload).not.toHaveProperty("Data");
     expect(file.UploadError).toContain("Synthetic file transfer failure");
     expect(showAlert).not.toHaveBeenCalled();
 

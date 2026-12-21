@@ -1304,7 +1304,7 @@ export class SharepointChoiceTable implements OnInit, AfterViewInit, OnDestroy {
   }
 
   public isColumnPinnable(column: SharepointChoiceColumn): boolean {
-    if (column.pinnable === false) return false;
+    if (column.pinnable !== true) return false;
     return column.children?.length ? column.children.every((child) => this.isColumnPinnable(child)) : true;
   }
 
