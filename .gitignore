@@ -2,6 +2,9 @@
 
 # Compiled output
 /dist
+/fesm*
+/lib
+/types
 /tmp
 /out-tsc
 /bazel-out
