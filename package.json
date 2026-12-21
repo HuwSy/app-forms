@@ -6,14 +6,10 @@
     "ng": "ng",
     "build": "ng build sharepoint-choice",
     "test": "ng test sharepoint-choice --watch=false",
-    "prepare": "npm run build"
+    "prepare": "npm run build && node -e \"require('node:fs').cpSync('dist/sharepoint-choice','.',{recursive:true,force:true})\""
   },
   "exports": {
-    ".": {
-      "types": "./dist/sharepoint-choice/types/sharepoint-choice.d.ts",
-      "import": "./dist/sharepoint-choice/fesm2022/sharepoint-choice.mjs",
-      "default": "./src/public-api.ts"
-    }
+    ".": "./src/public-api.ts"
   },
   "private": false,
   "sideEffects": false,
