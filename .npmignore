@@ -20,5 +20,4 @@ angular-wrapper/
 src/
 angular.json
 tsconfig.*
-dist/
 *.map
