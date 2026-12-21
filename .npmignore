@@ -13,6 +13,7 @@ npm-debug.log
 Thumbs.db
 *.tgz
 
+dist/
 .angular/
 sample/
 AngularJS/
