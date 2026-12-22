@@ -11,9 +11,9 @@ const gitDir = path.join(packageDir, ".git");
 const current = path.dirname(packageDir);
 const parent = path.basename(current);
 
-const zipNamed = current.includes("app-form");
+const zipNamed = path.basename(packageDir).toLowerCase().includes("app-forms");
 const noGit = !fs.existsSync(gitDir) || !fs.statSync(gitDir).isDirectory();
-const isTmp = parent === "tmp" || parent === "temp" || parent === "Temp";
+const isTmp = parent === "tmp" || parent === "temp" || parent.toLowerCase().includes("temp");
 
 if (isTmp
     || (noGit && !zipNamed)
@@ -21,12 +21,12 @@ if (isTmp
 
   // if no ng then end
   const ngCheck = spawnSync("ng", ["version"], { stdio: "ignore" });
-  if (ngCheck.error) throw process.exit(1);
+  if (ngCheck.error) process.exit(1);
   if (ngCheck.status !== 0) process.exit(ngCheck.status);
 
   // if build fails end
   const build = spawnSync("npm", ["run", "build"], { stdio: "inherit" });
-  if (build.error) throw process.exit(1);
+  if (build.error) process.exit(1);
   if (build.status !== 0) process.exit(build.status);
 
   // overwrite source with dist version
