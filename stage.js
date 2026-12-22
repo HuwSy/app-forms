@@ -20,12 +20,12 @@ if (isTmp
     || parent === "node_modules") {
 
   // if no ng then end
-  const ngCheck = spawnSync("ng", ["version"], { stdio: "ignore" });
+  const ngCheck = spawnSync("ng", ["version"], { stdio: "ignore", shell: process.platform === "win32" });
   if (ngCheck.error) process.exit(1);
   if (ngCheck.status !== 0) process.exit(ngCheck.status);
 
   // if build fails end
-  const build = spawnSync("npm", ["run", "build"], { stdio: "inherit" });
+  const build = spawnSync("npm", ["run", "build"], { stdio: "inherit", shell: process.platform === "win32" });
   if (build.error) process.exit(1);
   if (build.status !== 0) process.exit(build.status);
 
