@@ -257,7 +257,7 @@ describe("rich text clipboard images", () => {
     const preventDefault = vi.fn();
     const event = { clipboardData: { items: [item] }, preventDefault } as unknown as ClipboardEvent;
     const handled = editor.view.someProp("handlePaste", (handlePaste) =>
-      handlePaste(editor.view, event, editor.view.state.selection.content()),
+      handlePaste(editor.view, event, editor.view.state.selection.content(), false),
     );
 
     expect(handled).toBe(true);
@@ -292,7 +292,7 @@ describe("rich text clipboard images", () => {
     const preventDefault = vi.fn();
     const event = { clipboardData: { items: [item] }, preventDefault } as unknown as ClipboardEvent;
     const handled = editor.view.someProp("handlePaste", (handlePaste) =>
-      handlePaste(editor.view, event, editor.view.state.selection.content()),
+      handlePaste(editor.view, event, editor.view.state.selection.content(), false),
     );
 
     expect(handled).toBe(true);
