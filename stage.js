@@ -9,16 +9,13 @@ const { cpSync } = require("node:fs");
 const packageDir = process.cwd();
 const gitDir = path.join(packageDir, ".git");
 const current = path.dirname(packageDir);
-const parent = path.basename(current);
 
+const parent = path.basename(current);
 const zipNamed = path.basename(packageDir).toLowerCase().includes("app-forms");
 const noGit = !fs.existsSync(gitDir) || !fs.statSync(gitDir).isDirectory();
 const isTmp = parent === "tmp" || parent === "temp" || parent.toLowerCase().includes("temp");
 
-if (isTmp
-    || (noGit && !zipNamed)
-    || parent === "node_modules") {
-
+if (isTmp || (noGit && !zipNamed) || parent === "node_modules") {
   // if no ng then end
   const ngCheck = spawnSync("ng", ["version"], { stdio: "ignore", shell: process.platform === "win32" });
   if (ngCheck.error) process.exit(1);
