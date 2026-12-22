@@ -73,10 +73,16 @@ jobs:
         with:
           node-version: 24
 
-      - name: Install library dependencies
+      - name: Install library for test
+        run: npm install
+        
+      - name: Test library
+        run: npm run test
+      
+      - name: Install library as dependencies only
         run: npm install --omit=dev
 
-      - name: Install sample dependencies
+      - name: Install sample
         working-directory: sample
         run: npm install --install-links
 
