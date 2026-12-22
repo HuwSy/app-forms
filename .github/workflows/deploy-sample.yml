@@ -74,7 +74,7 @@ jobs:
           node-version: 24
 
       - name: Install library dependencies
-        run: npm install --ignore-scripts
+        run: npm install --ignore-scripts --omit=dev
 
       - name: Install sample dependencies
         working-directory: sample
