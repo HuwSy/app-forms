@@ -6,7 +6,7 @@
     "ng": "ng",
     "build": "ng build sharepoint-choice",
     "test": "ng test sharepoint-choice --watch=false",
-    "prepare": "node -e \"const fs=require('node:fs');if(fs.existsSync('LICENSE')){const age=Date.now()-fs.statSync('LICENSE').mtimeMs;if(age>=0&&age<=2000){require('node:child_process').execSync('npm run build',{stdio:'inherit'});fs.cpSync('dist/sharepoint-choice','.',{recursive:true,force:true})}}\""
+    "prepare": ""prepare": "npm run build && node -e \"const fs=require('node:fs');if(fs.existsSync('LICENSE')){const age=Date.now()-fs.statSync('LICENSE').mtimeMs;if(age>=0&&age<=2000){fs.cpSync('dist/sharepoint-choice','.',{recursive:true,force:true})}}\""
   },
   "exports": {
     ".": "./src/public-api.ts"
