@@ -106,7 +106,7 @@ npm install @angular/cli@22
 From the repository root:
 
 ```bash
-npm install
+npm install --ignore-scripts
 npm run build
 ```
 
@@ -121,7 +121,7 @@ npm test
 From `sample`:
 
 ```bash
-npm --prefix .. install --omit=dev # only needed if npm install has not already been executed for the library
+npm --prefix .. install --omit=dev --ignore-scripts # only needed if npm install has not already been executed for the library
 npm install --install-links
 npm start
 ```
