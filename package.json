@@ -6,8 +6,9 @@
     "ng": "ng",
     "build": "ng build sharepoint-choice",
     "test": "ng test sharepoint-choice --watch=false",
-    "skip": "npx cross-env STAGING=0 npm install",
-    "prepare": "npm run build && node -e \"if (process.env.STAGING !== '0') require('node:fs').cpSync('dist/sharepoint-choice', '.', { recursive: true, force: true })\""
+    "tmp.skip": "npx cross-env STAGING=0 npm install",
+    "tmp.prepare": "npm run build && node -e \"if (process.env.STAGING !== '0') require('node:fs').cpSync('dist/sharepoint-choice', '.', { recursive: true, force: true })\"",
+    "prepack": "npm install && npm run build && node -e \"require('node:fs').cpSync('dist/sharepoint-choice', '.', { recursive: true, force: true })\""
   },
   "exports": {
     ".": "./src/public-api.ts"
