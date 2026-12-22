@@ -6,7 +6,7 @@
     "ng": "ng",
     "build": "ng build sharepoint-choice",
     "test": "ng test sharepoint-choice --watch=false",
-    "prepare": "npm run build && node -e \"require('node:fs').cpSync('dist/sharepoint-choice','.',{recursive:true,force:true})\""
+    "prepare": "node stage.js"
   },
   "exports": {
     ".": "./src/public-api.ts"
