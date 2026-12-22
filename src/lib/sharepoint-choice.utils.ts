@@ -180,7 +180,7 @@ interface ListItemValidationResponse {
 }
 
 /**
- * Converts an unknown error into readable alert/debug text, preferring useful
+ * Converts an unknown error into readable user-facing/debug text, preferring useful
  * nested service messages and adding guidance for recognized common failures.
  * The returned text may include the original error details for troubleshooting.
  * Embedded JSON scanning and recursive candidate discovery are bounded.
@@ -478,9 +478,16 @@ export function MapErrors(error: unknown, context?: string): string {
   }
   if (bestCandidate && bestCandidate.message !== rawDetails) {
     const heading = alertHeading(context, rawDetails);
-    return heading ? `${heading}\n\n${bestCandidate.message}` : bestCandidate.message;
+    return [heading, bestCandidate.message, `Debug details:\n${rawDetails}`]
+      .filter((section): section is string => !!section)
+      .join("\n\n");
   }
   return details;
+}
+
+/** Wraps an error with the best available user-facing message while preserving its cause. */
+function mappedError(error: unknown, context: string): Error {
+  return new Error(MapErrors(error, context), { cause: error });
 }
 
 /**
@@ -903,11 +910,10 @@ export class SharepointChoiceUtils {
    *
    * @param id SharePoint item ID.
    * @param listTitle SharePoint list title.
-   * @param suppressAlert When `true`, suppresses the user-facing error alert.
    * @returns The normalized item data.
    * @throws Rethrows lookup or normalization errors with list/item request context.
    */
-  public async data(id: number, listTitle: string, suppressAlert = false): Promise<SharepointChoiceForm> {
+  public async data(id: number, listTitle: string): Promise<SharepointChoiceForm> {
     try {
       const response: unknown = await this.sp.web.lists.getByTitle(listTitle).items.getById(id)();
       if (!isRecord(response)) throw new TypeError(`SharePoint returned an invalid item for list ${listTitle}.`);
@@ -915,8 +921,7 @@ export class SharepointChoiceUtils {
       await this.cleanLoadKeys(itemData, listTitle, id);
       return itemData;
     } catch (e) {
-      if (!suppressAlert) alert(MapErrors(e, "Error loading:"));
-      throw attachRequestContext(e, {
+      throw attachRequestContext(mappedError(e, "Error loading:"), {
         method: "GET",
         target: `list '${listTitle}' item ${id}`,
         payload: null,
@@ -1174,7 +1179,6 @@ export class SharepointChoiceUtils {
       httpMethod,
       jsonPostData,
       dataType,
-      false,
       signal,
     )) as TResponse | null;
   }
@@ -1194,7 +1198,6 @@ export class SharepointChoiceUtils {
    * @param httpMethod HTTP method, defaulting to `GET`.
    * @param jsonPostData Optional body, JSON-serialized when truthy.
    * @param dataType Response handling mode: `json`, `text`, `buffer`, `none`, or a MIME type.
-   * @param suppressAlert Suppresses sign-in and request alerts when `true`.
    * @param signal Optional abort signal.
    * @returns Response data for the selected mode, or `null` for HTTP 204/login-only.
    */
@@ -1206,7 +1209,6 @@ export class SharepointChoiceUtils {
     httpMethod?: string,
     jsonPostData?: unknown,
     dataType?: "json",
-    suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<unknown | null>;
 
@@ -1219,7 +1221,6 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: "text",
-    suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<string | null>;
 
@@ -1232,7 +1233,6 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: "buffer",
-    suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<ArrayBuffer | null>;
 
@@ -1245,7 +1245,6 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: "none",
-    suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<Response | null>;
 
@@ -1258,7 +1257,6 @@ export class SharepointChoiceUtils {
     httpMethod: string | undefined,
     jsonPostData: unknown,
     dataType: string,
-    suppressAlert?: boolean,
     signal?: AbortSignal,
   ): Promise<unknown>;
 
@@ -1266,7 +1264,7 @@ export class SharepointChoiceUtils {
    * Initializes or reuses the configured MSAL client, obtains a token, and
    * optionally fetches the requested endpoint. For response modes other than
    * `json`, `text`, `buffer`, and `none`, returns a `Blob` using the mode as MIME
-   * type. Failed token acquisition may show an alert and rejects.
+   * type. Failed token acquisition rejects with a mapped error.
    */
   public async callApi(
     tenancyOnMicrosoft?: string,
@@ -1276,7 +1274,6 @@ export class SharepointChoiceUtils {
     httpMethod?: string,
     jsonPostData?: unknown,
     dataType: string = "json",
-    suppressAlert = false,
     signal?: AbortSignal,
   ): Promise<unknown> {
     signal?.throwIfAborted();
@@ -1372,16 +1369,13 @@ export class SharepointChoiceUtils {
           const staleKeys = this.getMsalInteractionKeys();
           // Intentionally aggressive recovery: remove stale interaction state before asking the user to retry.
           this.clearMsalInteractionState();
-          if (!suppressAlert) alert(MapErrors(inner, "Error logging in:"));
           throw new Error(
-            `MSAL interaction_in_progress detected. Cleared stale keys (${staleKeys.length}${staleKeys.length > 0 ? `: ${staleKeys.join(", ")}` : ""})`,
+            `${MapErrors(inner, "Error logging in:")}\n\nCleared ${staleKeys.length} stale MSAL interaction storage key(s).`,
+            { cause: inner },
           );
         }
 
-        if (!suppressAlert) alert(MapErrors(inner, "Error logging in:"));
-        throw new Error(
-          `Exception acquiring token silently or via popup for tenant ${tenancyOnMicrosoft || App.Tenancy} with error ${MapErrors(inner)}`,
-        );
+        throw mappedError(inner, "Error logging in:");
       }
     }
 
@@ -1799,7 +1793,6 @@ export class SharepointChoiceUtils {
    * @param formDataIncIdToUpdate Form data to save; its `Id` and attachment state may be updated.
    * @param uneditedDataToBuildPatch Original form data used to avoid unchanged-field writes.
    * @param listTitle SharePoint list title.
-   * @param suppressAlert Suppresses user-facing alerts when `true`.
    * @returns The saved SharePoint item ID.
    * @throws Rethrows save/update errors (with a `requestContext` holding the cleaned
    * payload sent to SharePoint) or an aggregated attachment error with request contexts.
@@ -1808,7 +1801,6 @@ export class SharepointChoiceUtils {
     formDataIncIdToUpdate: SharepointChoiceForm,
     uneditedDataToBuildPatch: SharepointChoiceForm,
     listTitle: string,
-    suppressAlert = false,
   ): Promise<number> {
     const saveData = JSON.parse(JSON.stringify(formDataIncIdToUpdate)) as SharepointChoiceForm;
     const initialItemId = saveData["Id"];
@@ -1822,8 +1814,8 @@ export class SharepointChoiceUtils {
 
     try {
       inlineImages = this.extractInlineImages(saveData);
-      if (inlineImages.oversizedCount && !suppressAlert) {
-        alert(
+      if (inlineImages.oversizedCount) {
+        console.warn(
           `${inlineImages.oversizedCount === 1 ? "A pasted image was" : `${inlineImages.oversizedCount} pasted images were`} skipped because each image must be ${MAX_PASTED_IMAGE_SIZE_MB} MB or smaller.`,
         );
       }
@@ -1839,8 +1831,7 @@ export class SharepointChoiceUtils {
         await this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).update(saveData);
       }
     } catch (e) {
-      if (!suppressAlert) alert(MapErrors(e, "Error saving item:"));
-      throw attachRequestContext(e, {
+      throw attachRequestContext(mappedError(e, "Error saving item:"), {
         method: itemId ? "update" : "add",
         target: `list '${listTitle}'${itemId ? ` item ${itemId}` : ""}`,
         payload: saveData,
@@ -1953,8 +1944,7 @@ export class SharepointChoiceUtils {
         if (itemId === undefined) throw new Error("Cannot save pasted image links without a saved list item.");
         await this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).update(imageFieldValues);
       } catch (e) {
-        if (!suppressAlert) alert(MapErrors(e, "Error saving pasted image links:"));
-        throw attachRequestContext(e, {
+        throw attachRequestContext(mappedError(e, "Error saving pasted image links:"), {
           method: "update",
           target: `list '${listTitle}' item ${itemId}`,
           payload: imageFieldValues,
@@ -1966,8 +1956,8 @@ export class SharepointChoiceUtils {
 
     if (errors.length > 0) {
       const errorMessages = errors.join("\n");
-      if (!suppressAlert) alert(`Error saving attachments:\n\n${errorMessages}`);
-      throw attachRequestContext(new Error(errorMessages), {
+      const error = new Error(errorMessages);
+      throw attachRequestContext(mappedError(error, "Error saving attachments:"), {
         method: "multiple attachment operations",
         target: `list '${listTitle}' item ${itemId ?? "unknown"}`,
         payload: null,
@@ -1990,7 +1980,6 @@ export class SharepointChoiceUtils {
    * @param listTitle SharePoint list title.
    * @param folderPath Folder path used by SharePoint's validate-and-update operation.
    * @param additionalProps Optional leaf name and object type for that operation.
-   * @param suppressAlert Suppresses alerts from delegated save operations.
    * @returns The saved item ID and normalized server-relative path.
    * @throws Rethrows SharePoint errors or an error when the item ID cannot be determined.
    */
@@ -2000,7 +1989,6 @@ export class SharepointChoiceUtils {
     listTitle: string,
     folderPath: string,
     additionalProps?: { leafName?: string; objectType?: 0 | 1 | 2 },
-    suppressAlert = false,
   ): Promise<{ id: number; folderPath: string }> {
     folderPath = this.normalizePath(folderPath);
 
@@ -2052,8 +2040,7 @@ export class SharepointChoiceUtils {
         formDataIncIdToUpdate["Id"] = itemId;
       } catch (e: unknown) {
         if (!(e instanceof Error ? e.message : String(e)).includes("already exists") || !additionalProps?.leafName) {
-          if (!suppressAlert) alert(MapErrors(e, "Error saving folder:"));
-          throw attachRequestContext(e, {
+          throw attachRequestContext(mappedError(e, "Error saving folder:"), {
             method: "addValidateUpdateItemUsingPath",
             target: `list '${listTitle}' folder ${folderPath}`,
             payload: simpleFieldUpdates,
@@ -2079,7 +2066,7 @@ export class SharepointChoiceUtils {
       console.error("SharepointChoiceUtils.saveFolderListItem missing item id", error);
       throw error;
     }
-    const itemId = await this.save(formDataIncIdToUpdate, uneditedDataToBuildPatch, listTitle, suppressAlert);
+    const itemId = await this.save(formDataIncIdToUpdate, uneditedDataToBuildPatch, listTitle);
     const savedItem = await this.sp.web.lists.getByTitle(listTitle).items.getById(itemId).select("FileRef")();
 
     return {
@@ -2219,7 +2206,6 @@ export class SharepointChoiceUtils {
    * @param requestUrl Optional request link, stored in the `Request` metadata field.
    * @param attachments Mutable collection of file records to save or delete.
    * @param metadata Optional common metadata applied to folders and files.
-   * @param suppressAlert Suppresses the aggregate error alert when `true`.
    * @throws An aggregated error with request contexts when folder or file operations fail.
    */
   public async saveFiles(
@@ -2228,7 +2214,6 @@ export class SharepointChoiceUtils {
     requestUrl: { Url: string; Description: string } | undefined,
     attachments: { results: SharepointChoiceAttachment[] },
     metadata: SharepointChoiceForm | undefined,
-    suppressAlert = false,
   ): Promise<void> {
     path = this.normalizePath(path);
 
@@ -2332,8 +2317,7 @@ export class SharepointChoiceUtils {
 
     if (errors.length > 0) {
       const errorMessages = errors.join("\n");
-      if (!suppressAlert) alert(`Error saving file:\n\n${errorMessages}`);
-      throw attachRequestContext(new Error(errorMessages), {
+      throw attachRequestContext(mappedError(new Error(errorMessages), "Error saving file:"), {
         method: "multiple file operations",
         target: path,
         payload: null,

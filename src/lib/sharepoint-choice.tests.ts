@@ -1361,6 +1361,35 @@ describe("SharepointChoiceLogging", () => {
     expect(entry?.StackTrace).toBe(error.stack);
   });
 
+  it("logs mapped messages and the original cause stack", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const cause = new Error("Underlying SharePoint failure");
+    cause.stack = "Original SharePoint stack";
+    const { attachRequestContext } = await import("./sharepoint-choice.utils");
+    const error = attachRequestContext(
+      new Error("Error saving item:\n\nReadable validation message\n\nDebug details:\nRaw response", { cause }),
+      {
+        method: "POST",
+        target: "list 'Requests'",
+        payload: { Title: "Item" },
+      },
+    );
+    const { SharepointChoiceLogging } = await import("./sharepoint-choice.logging");
+    new SharepointChoiceLogging().handleError(error);
+
+    const state = (window as typeof window & { GrafanaLogging?: { values: Array<[string, string]> } })
+      .GrafanaLogging;
+    const entry = state?.values
+      .map(([, line]) => JSON.parse(line) as { Message?: string; StackTrace?: string; Request?: unknown })
+      .find((value) => value.Message?.includes("Readable validation message"));
+
+    expect(entry?.Message).toContain("Debug details:");
+    expect(entry?.StackTrace).toBe(cause.stack);
+    expect(entry?.Request).toEqual({ Method: "POST", Target: "list 'Requests'" });
+  });
+
   it("logs the request target and payload attached to a wrapped error", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -2892,7 +2921,9 @@ describe("SharepointChoiceComponent", () => {
     try {
       // Aggregated retrieval failures are thrown as Error objects with the combined message.
       await expect(component.outlook(transfer)).rejects.toThrow(message);
-      expect(showAlert).toHaveBeenCalledWith(`Error retrieving item(s):\n\n${message}`);
+      expect(showAlert).toHaveBeenCalledOnce();
+      expect(showAlert.mock.calls[0]?.[0]).toContain(`Error retrieving item(s):\n\n${message}`);
+      expect(showAlert.mock.calls[0]?.[0]).toContain("Debug details:");
     } finally {
       contextWindow._spPageContextInfo = previousContext;
     }
@@ -3018,10 +3049,11 @@ describe("SharepointChoiceUtils", () => {
       String.raw`Exception getting API data with status 400 response Exception and body {\"title\":\"Can not create a new broker under company 8 with code 1635 because it already exists as broker 1635. (Parameter \\u0027Code\\u0027)\"}`,
     );
 
-    expect(message).toBe(
+    expect(message).toContain(
       "Can not create a new broker under company 8 with code 1635 because it already exists as broker 1635. (Parameter 'Code')",
     );
-    expect(message).not.toContain("Exception getting API data");
+    expect(message).toContain("Debug details:");
+    expect(message).toContain("Exception getting API data");
   });
 
   it("prefers a specific nested validation error over a generic response title", () => {
@@ -3036,7 +3068,8 @@ describe("SharepointChoiceUtils", () => {
       },
     });
 
-    expect(message).toBe("A broker with this code already exists. Choose a different code.");
+    expect(message).toContain("A broker with this code already exists. Choose a different code.");
+    expect(message).toContain("Debug details:");
   });
 
   it("maps SharePoint file locks to actionable guidance and retains debug details", () => {
@@ -3174,10 +3207,10 @@ describe("SharepointChoiceUtils", () => {
       target: "list 'Requests' item 42",
       payload: null,
     });
-    expect(showAlert).toHaveBeenCalledOnce();
+    expect(showAlert).not.toHaveBeenCalled();
   });
 
-  it("can suppress load alerts without swallowing errors", async () => {
+  it("does not display load alerts and retains errors for callers", async () => {
     const utils = createUtils();
     const showAlert = vi.fn();
     vi.stubGlobal("alert", showAlert);
@@ -3186,11 +3219,35 @@ describe("SharepointChoiceUtils", () => {
     const getByTitle = vi.fn(() => ({ items: { getById } }));
     utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
 
-    await expect(utils.data(42, "Requests", true)).rejects.toThrow("invalid item");
+    await expect(utils.data(42, "Requests")).rejects.toThrow("invalid item");
     expect(showAlert).not.toHaveBeenCalled();
   });
 
-  it("can suppress save alerts without swallowing errors", async () => {
+  it("throws a mapped SharePoint message without displaying an alert", async () => {
+    const utils = createUtils();
+    const showAlert = vi.fn();
+    vi.stubGlobal("alert", showAlert);
+    const failure = new Error(
+      `Error making HttpClient request in queryable [400] ::> {"odata.error":{"message":{"value":"An unexpected 'StartArray' node was found when reading from the JSON reader. A 'PrimitiveValue' node was expected."}}}`,
+    );
+    const add = vi.fn().mockRejectedValue(failure);
+    const getByTitle = vi.fn(() => ({ items: { add } }));
+    utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
+
+    const error = (await utils.save({ Title: "Item" }, {}, "Requests").catch((e: unknown) => e)) as Error & {
+      cause?: unknown;
+    };
+
+    expect(error.message).toContain(
+      "An unexpected 'StartArray' node was found when reading from the JSON reader. A 'PrimitiveValue' node was expected.",
+    );
+    expect(error.message).toContain("Debug details:");
+    expect(error.message).toContain("Error making HttpClient request");
+    expect(error.cause).toBe(failure);
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it("does not display save alerts and retains errors for callers", async () => {
     const utils = createUtils();
     const showAlert = vi.fn();
     vi.stubGlobal("alert", showAlert);
@@ -3198,7 +3255,7 @@ describe("SharepointChoiceUtils", () => {
     const getByTitle = vi.fn(() => ({ items: { add } }));
     utils.sp = { web: { lists: { getByTitle } } } as unknown as typeof utils.sp;
 
-    await expect(utils.save({ Title: "Item" }, {}, "Requests", true)).rejects.toThrow("Synthetic save failure");
+    await expect(utils.save({ Title: "Item" }, {}, "Requests")).rejects.toThrow("Synthetic save failure");
     expect(showAlert).not.toHaveBeenCalled();
   });
 
@@ -3209,10 +3266,11 @@ describe("SharepointChoiceUtils", () => {
     utils.sp = { web: { lists: { getByTitle: vi.fn(() => ({ items: { getById } })) } } } as unknown as typeof utils.sp;
 
     const error = (await utils
-      .save({ Id: 42, Title: "Changed", Unchanged: "Same" }, { Title: "Original", Unchanged: "Same" }, "Requests", true)
+      .save({ Id: 42, Title: "Changed", Unchanged: "Same" }, { Title: "Original", Unchanged: "Same" }, "Requests")
       .catch((e: unknown) => e)) as SharepointChoiceRequestError;
 
-    expect(error.message).toBe("Synthetic update failure");
+    expect(error.message).toContain("Synthetic update failure");
+    expect(error.message).toContain("Error saving item:");
     expect(error.requestContext).toEqual({
       method: "update",
       target: "list 'Requests' item 42",
@@ -3825,7 +3883,6 @@ describe("SharepointChoiceUtils", () => {
       "POST",
       { id: 7 },
       "json",
-      false,
       controller.signal,
     );
 
@@ -3857,7 +3914,6 @@ describe("SharepointChoiceUtils", () => {
         "GET",
         undefined,
         "json",
-        false,
         aborted.signal,
       ),
     ).rejects.toThrow();
@@ -3890,7 +3946,7 @@ describe("SharepointChoiceUtils", () => {
       id: 42,
       folderPath: "/sites/test/Folder",
     });
-    expect(save).toHaveBeenCalledWith(form, {}, "Requests", false);
+    expect(save).toHaveBeenCalledWith(form, {}, "Requests");
 
     const testDocument = Object.create(document) as Document;
     Object.defineProperty(testDocument, "location", {
@@ -3961,7 +4017,7 @@ describe("SharepointChoiceUtils", () => {
     vi.stubGlobal("alert", showAlert);
 
     const failure = (await utils
-      .saveFiles("/sites/test/Shared", undefined, undefined, { results: [file] }, undefined, true)
+      .saveFiles("/sites/test/Shared", undefined, undefined, { results: [file] }, undefined)
       .catch((e: unknown) => e)) as SharepointChoiceRequestError;
     expect(failure.message).toContain("Synthetic file transfer failure");
     expect(failure.requestContext.requests).toMatchObject([

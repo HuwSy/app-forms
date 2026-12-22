@@ -120,7 +120,10 @@ export class SharepointChoiceLogging implements ErrorHandler {
     const sourceObject = isRecord(source) ? source : undefined;
     const outerObject = isRecord(error) ? error : undefined;
     const levelValue = sourceObject?.["level"] ?? outerObject?.["level"];
-    const level = typeof levelValue === "string" ? levelValue : "Unknown";
+    const level =
+      typeof levelValue === "string" && levelValue.trim() && levelValue.trim().toLowerCase() !== "unknown"
+        ? levelValue
+        : "Error";
     const messageValue = outerObject?.["message"] ?? sourceObject?.["message"] ?? source;
     let message: string;
     if (messageValue instanceof Error) message = messageValue.message;
@@ -134,7 +137,9 @@ export class SharepointChoiceLogging implements ErrorHandler {
       }
     }
 
-    const stackValue = sourceObject?.["stack"] ?? outerObject?.["stack"];
+    const cause = outerObject?.["cause"];
+    const causeObject = isRecord(cause) ? cause : undefined;
+    const stackValue = causeObject?.["stack"] ?? sourceObject?.["stack"] ?? outerObject?.["stack"];
     const rawStackTrace = typeof stackValue === "string" ? stackValue : "";
     const stackTrace =
       rawStackTrace.length >= STACK_TRACE_LIMIT
@@ -179,9 +184,7 @@ export class SharepointChoiceLogging implements ErrorHandler {
       Level: level,
       Message: message,
       StackTrace: stackTrace,
-      ...this.requestDetails(
-        sourceObject?.["requestContext"] ?? outerObject?.["requestContext"] ?? source,
-      ),
+      ...this.requestDetails(sourceObject?.["requestContext"] ?? outerObject?.["requestContext"] ?? source),
     });
 
     if (this._grafana.pendingMessages.has(serializedLogLine)) return;
