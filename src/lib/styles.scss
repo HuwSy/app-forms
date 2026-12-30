@@ -638,6 +638,12 @@ a.fc-event {
     }
   }
 
+  .AutoComplete.above {
+    top: auto;
+    bottom: 0;
+    border-radius: 4px 4px 0 0;
+  }
+
   .MaxLength {
     font-size: 10px;
     color: navy;

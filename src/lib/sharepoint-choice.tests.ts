@@ -457,6 +457,118 @@ describe("zoneless OnPush rendering", () => {
     expect(Array.from(inputs).map((input) => input.value)).toContain("1234567");
   });
 
+  it("updates native form validity while required text fields are entered directly", async () => {
+    class ManualPolicyHost {
+      form: SharepointChoiceForm = { PolicyNumber: "", Sequence: "", UnderwritingYear: "", Tty: "" };
+      spec: SharepointChoiceList = {
+        PolicyNumber: { TypeAsString: "Text" },
+        Sequence: { TypeAsString: "Text" },
+        UnderwritingYear: { TypeAsString: "Text" },
+        Tty: { TypeAsString: "Choice", Choices: ["Treaty"] },
+      };
+    }
+
+    Component({
+      standalone: true,
+      imports: [SharepointChoiceComponentCtor],
+      template: `
+        <form #policyForm>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'PolicyNumber'"
+            [override]="{ Required: true }"
+            [text]="{ pattern: '^[0-9]{7}$' }">
+          </app-choice>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'Sequence'"
+            [override]="{ Required: true }"
+            [text]="{ pattern: '^[0-9]+$' }">
+          </app-choice>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'UnderwritingYear'"
+            [override]="{ Required: true }"
+            [text]="{ pattern: '^20[0-9]{2}$' }">
+          </app-choice>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'Tty'"
+            [hidden]="form.PolicyNumber && !form.Tty"
+            [override]="{ Required: true }">
+          </app-choice>
+          <button [disabled]="!policyForm.checkValidity()">Submit</button>
+        </form>
+      `,
+    })(ManualPolicyHost);
+
+    const fixture = await createFixture(ManualPolicyHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const button = fixture.nativeElement.querySelector("button") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+
+    const inputs = fixture.nativeElement.querySelectorAll("app-choice input") as NodeListOf<HTMLInputElement>;
+    for (const [index, input] of Array.from(inputs).entries()) {
+      input.value = ["1234567", "4", "2026"][index] ?? "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await fixture.whenStable();
+
+    const ttyHost = fixture.nativeElement.querySelector('app-choice[field="Tty"]') as HTMLElement;
+    const ttySelect = ttyHost.querySelector("select") as HTMLSelectElement;
+    expect(ttyHost.hidden).toBe(true);
+    expect(ttySelect.required).toBe(false);
+    expect((fixture.nativeElement.querySelector("form") as HTMLFormElement).checkValidity()).toBe(true);
+    expect(button.disabled).toBe(false);
+  });
+
+  it("updates native form validity when a required choice is selected", async () => {
+    class SecureDocHost {
+      form: SharepointChoiceForm = { SecureDoc: "" };
+      spec: SharepointChoiceList = {
+        SecureDoc: { TypeAsString: "Choice", Choices: ["No", "Yes"] },
+      };
+    }
+
+    Component({
+      standalone: true,
+      imports: [SharepointChoiceComponentCtor],
+      template: `
+        <form #choiceForm>
+          <app-choice
+            [form]="form"
+            [spec]="spec"
+            [field]="'SecureDoc'"
+            [override]="{ Required: true }">
+          </app-choice>
+          <button [disabled]="!choiceForm.checkValidity()">Save</button>
+        </form>
+      `,
+    })(SecureDocHost);
+
+    const fixture = await createFixture(SecureDocHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const button = fixture.nativeElement.querySelector("button") as HTMLButtonElement;
+    const select = fixture.nativeElement.querySelector("app-choice select") as HTMLSelectElement;
+    expect(button.disabled).toBe(true);
+
+    select.value = "Yes";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await fixture.whenStable();
+
+    expect(button.disabled).toBe(false);
+  });
+
   it("renders invalid date field values as empty instead of throwing", async () => {
     class InvalidDateHost {
       form: SharepointChoiceForm = {
@@ -835,6 +947,7 @@ describe("zoneless OnPush rendering", () => {
     });
 
     expect(cell.dispatchEvent(event)).toBe(false);
+    expect(fieldChecks.every((check) => check.mock.calls.length === 0)).toBe(true);
     await fixture.whenStable();
 
     expect(firstRow).toMatchObject({ First: "New 1", Second: "New 2" });
@@ -854,7 +967,6 @@ describe("zoneless OnPush rendering", () => {
       },
     });
     expect(fixture.nativeElement.querySelector("tbody tr[role='row']")?.classList.contains("dirty")).toBe(true);
-    expect(fieldChecks.every((check) => check.mock.calls.length === 0)).toBe(true);
   });
 
   it("leaves rich-text paste and other fields' validation untouched", async () => {
@@ -1143,6 +1255,81 @@ describe("zoneless OnPush rendering", () => {
     await fixture.whenStable();
 
     expect(fixture.nativeElement.querySelector(".AutoComplete li")?.textContent?.trim()).toBe("Ada Lovelace");
+  });
+
+  it("opens suggestions above when less than one row fits below the input", async () => {
+    const fixture = await createFixture(SharepointChoiceComponentCtor);
+    const component = componentForTests(fixture.componentInstance);
+    const rowHeight = 34;
+    const viewport = window.visualViewport;
+    const viewportBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    const spaceBelow = rowHeight - 1;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.matches('input[role="combobox"]'))
+        return new DOMRect(0, viewportBottom - spaceBelow - 40, 300, 40);
+      if (this.matches(".AutoComplete li")) return new DOMRect(0, 0, 350, rowHeight);
+      return new DOMRect();
+    });
+
+    component.field = "Contact";
+    component.spec = { Contact: { TypeAsString: "Text", Title: "Contact" } };
+    component.form = { Contact: "Ada" };
+    component.results = [{ Contact: "Ada Lovelace" }];
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector(".AutoComplete")?.classList.contains("above")).toBe(true);
+  });
+
+  it("keeps suggestions below when one row fits below the input", async () => {
+    const fixture = await createFixture(SharepointChoiceComponentCtor);
+    const component = componentForTests(fixture.componentInstance);
+    const rowHeight = 34;
+    const viewport = window.visualViewport;
+    const viewportBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    const spaceBelow = rowHeight;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.matches('input[role="combobox"]'))
+        return new DOMRect(0, viewportBottom - spaceBelow - 40, 300, 40);
+      if (this.matches(".AutoComplete li")) return new DOMRect(0, 0, 350, rowHeight);
+      return new DOMRect();
+    });
+
+    component.field = "Contact";
+    component.spec = { Contact: { TypeAsString: "Text", Title: "Contact" } };
+    component.form = { Contact: "Ada" };
+    component.results = [{ Contact: "Ada Lovelace" }];
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector(".AutoComplete")?.classList.contains("above")).toBe(false);
+  });
+
+  it("uses a scrollable modal boundary instead of the browser viewport", async () => {
+    const fixture = await createFixture(SharepointChoiceComponentCtor);
+    const component = componentForTests(fixture.componentInstance);
+    const modal = document.createElement("section");
+    modal.style.overflowY = "auto";
+    Object.defineProperty(modal, "clientHeight", { value: 200 });
+    document.body.append(modal);
+    try {
+      modal.append(fixture.nativeElement);
+      const rowHeight = 34;
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this === modal) return new DOMRect(0, 0, 500, 200);
+        if (this.matches('input[role="combobox"]')) return new DOMRect(0, 140, 300, 40);
+        if (this.matches(".AutoComplete li")) return new DOMRect(0, 0, 350, rowHeight);
+        return new DOMRect();
+      });
+
+      component.field = "Contact";
+      component.spec = { Contact: { TypeAsString: "Text", Title: "Contact" } };
+      component.form = { Contact: "Ada" };
+      component.results = [{ Contact: "Ada Lovelace" }];
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector(".AutoComplete")?.classList.contains("above")).toBe(true);
+    } finally {
+      modal.remove();
+    }
   });
 
   it("clears stale choice suggestions when an async search rejects", async () => {

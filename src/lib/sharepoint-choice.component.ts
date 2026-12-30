@@ -1,9 +1,11 @@
 import {
   Component,
+  HostBinding,
   OnInit,
   OnDestroy,
   AfterViewInit,
   HostListener,
+  ViewChild,
   ViewChildren,
   QueryList,
   Input,
@@ -315,6 +317,21 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   }
   private _disabled: boolean = false;
 
+  /** Hides this field and updates its native required state when the parent toggles visibility. */
+  @Input() set hidden(value: unknown) {
+    const hidden = !!value;
+    if (this._hidden === hidden) return;
+    this._hidden = hidden;
+    this.chRef.markForCheck();
+    this.scheduleHiddenCheck();
+    this.scheduleEditState();
+  }
+  @HostBinding("hidden") get hostHidden(): boolean {
+    return this._hidden;
+  }
+  private _hidden = false;
+  private hiddenCheckQueued = false;
+
   /** Optional prior form snapshots used by the template's version display. */
   @Input() set versions(value: SharepointChoiceForm[] | undefined) {
     this._versions = value;
@@ -375,6 +392,10 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
   @Output() stateChange = new EventEmitter<SharepointChoiceFieldStateEvent>();
 
   @ViewChildren(NgModel) private ngModels!: QueryList<NgModel>;
+
+  @ViewChild("autoComplete") set autoCompleteElement(element: ElementRef<HTMLElement> | undefined) {
+    if (element) this.positionSuggestions(element.nativeElement);
+  }
 
   /** Text-field configuration, including optional search/select callbacks. */
   @Input() set text(value: SharepointChoiceTextOptions | undefined) {
@@ -533,10 +554,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     this.refreshSub = this.refreshBus.changes$.subscribe((event) => {
       if (event.sourceId === this.instanceId) return;
       const matchesField = !event.field || event.field === this.field;
-      if (
-        matchesField &&
-        ((event.form && event.form === this._form) || (event.spec && event.spec === this._spec))
-      ) {
+      if (matchesField && ((event.form && event.form === this._form) || (event.spec && event.spec === this._spec))) {
         this.invalidateAttachmentCache();
         this.initializeField(true);
         void this.lookupLabel();
@@ -590,6 +608,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
     this.editDirty = true;
     this.emitEditState();
+    if (!this.elRef.nativeElement.closest("app-table")) this.chRef.markForCheck();
   }
 
   @HostListener("focusout", ["$event"])
@@ -1019,6 +1038,27 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     return `${this.accessibilityId}-suggestions`;
   }
 
+  /** Places suggestions above only when the visible area cannot fit one row below. */
+  private positionSuggestions(panel: HTMLElement): void {
+    const input = (this.elRef.nativeElement as HTMLElement).querySelector<HTMLInputElement>('input[role="combobox"]');
+    const firstSuggestion = panel.querySelector<HTMLElement>("li:not([hidden])");
+    if (!input || !firstSuggestion) return;
+
+    const viewport = window.visualViewport;
+    let viewportBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    for (let ancestor = input.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      if (ancestor === document.body || ancestor === document.documentElement) continue;
+      if (!["auto", "scroll", "hidden", "clip", "overlay"].includes(window.getComputedStyle(ancestor).overflowY)) continue;
+      if (ancestor.clientHeight === 0) continue;
+      const bounds = ancestor.getBoundingClientRect();
+      const clipBottom = bounds.top + ancestor.clientTop + ancestor.clientHeight;
+      viewportBottom = Math.min(viewportBottom, clipBottom);
+    }
+
+    const spaceBelow = viewportBottom - input.getBoundingClientRect().bottom;
+    panel.classList.toggle("above", spaceBelow < firstSuggestion.getBoundingClientRect().height);
+  }
+
   /** Builds the ID of an individual suggestion row. */
   private suggestionId(index: number): string {
     return `${this.suggestionsId}-${index}`;
@@ -1026,6 +1066,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
 
   /** Checks this host and its ancestors for hidden state or non-visible CSS. */
   private isEffectivelyHidden(): boolean {
+    if (this._hidden) return true;
     let currentElement: HTMLElement | null = this.elRef.nativeElement;
     while (currentElement) {
       if (currentElement.hidden) return true;
@@ -1034,6 +1075,15 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       currentElement = currentElement.parentElement;
     }
     return false;
+  }
+
+  private scheduleHiddenCheck(): void {
+    if (this.hiddenCheckQueued || this.destroyed) return;
+    this.hiddenCheckQueued = true;
+    queueMicrotask(() => {
+      this.hiddenCheckQueued = false;
+      if (!this.destroyed) this.chRef.markForCheck();
+    });
   }
 
   /** Converts picker, attachment, or ordinary field values to a required-validator string. */
@@ -1193,7 +1243,7 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
     if (value === undefined || value === null) {
       const field = this.field;
       const fieldSpec = field
-        ? (this.spec || {})[field.replace(/^OData_/, "")] ?? (this.spec || {})[field]
+        ? ((this.spec || {})[field.replace(/^OData_/, "")] ?? (this.spec || {})[field])
         : undefined;
       if (fieldSpec) value = Reflect.get(fieldSpec, propertyName);
     }
@@ -1237,7 +1287,15 @@ export class SharepointChoiceComponent implements OnInit, AfterViewInit, OnDestr
       field: hasChangeListeners ? undefined : this.field,
     });
 
-    this.chRef.markForCheck();
+    if (!this.elRef.nativeElement.closest("app-table"))
+      queueMicrotask(() => {
+        try {
+          this.chRef.detectChanges();
+        } catch {
+          this.chRef.markForCheck();
+        }
+      });
+    else this.chRef.markForCheck();
   }
 
   /** Applies rich-text editor updates without treating its initial model echo as an edit. */
